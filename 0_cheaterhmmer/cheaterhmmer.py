@@ -48,7 +48,9 @@ def download_hmms():
     print(hmms[0].name, hmms[0].alphabet)
     pyhmmer.hmmpress(hmms, 'hmms/pressed')
 
-def create_hmm_to_arabidopsis_gene_pkl():
+    create_hmm_to_arabidopsis_gene_pkl(hmms, valid_hmm_paths)
+
+def create_hmm_to_arabidopsis_gene_pkl(hmms, valid_hmm_paths):
     # make a table converting the name of the hmm to the genes associated with it
 
     # my goal is to build a model that takes these genes, builds a "profile" of how these proteins look, then I can use the model to predict which genes in a different genome fit with the profile, which are likely also related to cell walls. this file is the laziest possible way of doing that, using the off-the-shelf pyhmmer that calls HMMER3, then I can build from there.
@@ -60,7 +62,6 @@ def create_hmm_to_arabidopsis_gene_pkl():
 
     # remove .hmm.gz from valid paths, should be same length as hmm list and same order
     pfam_ids = [x[:-7] for x in valid_hmm_paths]
-    print(len(pfam_ids), len(hmms))
 
     pfam_id_to_hmm_id = {}
     for ID, hmm in zip(pfam_ids, hmms):
@@ -89,17 +90,17 @@ def create_hmm_to_arabidopsis_gene_pkl():
                 hmm_to_arab_gene[hmm_id].append(arab_id)
 
     # save to file
-    with open("hmm_to_arab_gene.pkl", "wb+") as f:
+    with open("hmm_to_arabidopsis_gene.pkl", "wb+") as f:
         pickle.dump(hmm_to_arab_gene, f)
 
 def big_boy_hmmscan():
     # make intermediates folder and hits_by_sequence
     Path("intermediates/hits_by_sequence").mkdir(parents=True, exist_ok=True)
     
-    genome_folders = [x for x in os.listdir("inputs/") if os.path.isdir("inputs/"+x)]
+    genome_folders = [x for x in os.listdir("../inputs/") if os.path.isdir("../inputs/"+x)]
     
     for genome in genome_folders:
-        peptide_fasta = f"inputs/{genome}/{genome}_pep.fa"
+        peptide_fasta = f"../inputs/{genome}/{genome}_pep.fa"
         
         # using the fasta file, perform a scan over all HMM models
         # to match peptides in the target genomes to arabidopsis cell wall protein families
@@ -119,11 +120,11 @@ def big_boy_hmmscan():
 def main():
     # only need to run these big functions once, they write results to files
 
-    # writes to hmms folder
-    download_hmms()
+    # change working directory to 0_cheaterhmmer folder
+    os.chdir("0_cheaterhmmer")
 
-    # writes to hmm_to_arabidopsis_gene.pkl
-    create_hmm_to_arabidopsis_gene_pkl()
+    # writes to hmms folder and hmm_to_arabidopsis_gene.pkl
+    download_hmms()
 
     # writes to intermediates/hits_by_sequence/{genome}_hits_by_sequence.pkl files
     big_boy_hmmscan()
