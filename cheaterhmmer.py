@@ -1,8 +1,96 @@
 import pyhmmer
 import os
 import pandas as pd
+import numpy as np
 import pickle
 from pathlib import Path
+
+import requests
+import time
+from tqdm import tqdm
+
+def download_hmms():
+    # The .xlsx file comes from a literature review in [this paper](https://pmc.ncbi.nlm.nih.gov/articles/PMC10762515/#kiad267-B46) that found all genes in Arabidopsis that relate to cell wall biosynthesis.
+
+    # my goal is to build a model that takes these genes, builds a "profile" of how these proteins look, then I can use the model to predict which genes in a different genome fit with the profile, which are likely also related to cell walls. this file is the laziest possible way of doing that, using the off-the-shelf pyhmmer that calls HMMER3, then I can build from there.
+    table_s8 = pd.read_excel("kiad267_supplementary_data.xlsx", sheet_name="Supplemental Table S8", header=1)
+
+    # The Supplemental Table S8 contains each arabidopsis gene related to cell wall biosynthesis, along with basic information about it, which pfam protein families it belongs to, and its sequence. 
+    # Let's take the pfam values at face value and download all of those profile HMMs. Then, we could say that if a given protein from a new genome matches one of the profiles from arabidopsis, then it must be a cell wall gene. Exactly where the cutoff will be can be decided later.
+
+    # isolate pfam IDs so I can download them all
+    split_pfam = set(table_s8["PFAM (Hmmsearch, E1)"].str.split(';').explode())
+    split_pfam.remove('')
+    split_pfam.remove(np.nan)
+
+    # download all hmm files using a for loop, requesting from interpro (the database behind pfam)
+    os.makedirs("hmms", exist_ok = True)
+
+    for pfam_id in tqdm(list(split_pfam)):
+        if not os.path.exists(f"hmms/{pfam_id}.hmm.gz"):
+            with open(f"hmms/{pfam_id}.hmm.gz", "wb+") as f:
+                with requests.get(f"https://www.ebi.ac.uk/interpro/api/entry/pfam/{pfam_id}?annotation=hmm") as r:
+                    f.write(r.content)
+            time.sleep(0.25)
+
+    hmms = []
+    valid_hmm_paths = []
+    paths = [x for x in os.listdir('hmms') if x.endswith(".hmm.gz")]
+    for path in paths:
+        try:
+            with pyhmmer.plan7.HMMFile(f"hmms/{path}", alphabet=pyhmmer.easel.Alphabet.amino()) as hmm:
+                hmms.extend(hmm)
+                valid_hmm_paths.append(path)
+        except:
+            continue
+
+    print(len(hmms), "of", len(paths))
+    print(hmms[0].name, hmms[0].alphabet)
+    pyhmmer.hmmpress(hmms, 'hmms/pressed')
+
+def create_hmm_to_arabidopsis_gene_pkl():
+    # make a table converting the name of the hmm to the genes associated with it
+
+    # my goal is to build a model that takes these genes, builds a "profile" of how these proteins look, then I can use the model to predict which genes in a different genome fit with the profile, which are likely also related to cell walls. this file is the laziest possible way of doing that, using the off-the-shelf pyhmmer that calls HMMER3, then I can build from there.
+    table_s8 = pd.read_excel("kiad267_supplementary_data.xlsx", sheet_name="Supplemental Table S8", header=1)
+
+    # convert table_s8 to have each PFAM on its own row
+    table_s8["PFAM (Hmmsearch, E1)"] = table_s8["PFAM (Hmmsearch, E1)"].str.split(';')
+    table_s8 = table_s8.explode("PFAM (Hmmsearch, E1)")
+
+    # remove .hmm.gz from valid paths, should be same length as hmm list and same order
+    pfam_ids = [x[:-7] for x in valid_hmm_paths]
+    print(len(pfam_ids), len(hmms))
+
+    pfam_id_to_hmm_id = {}
+    for ID, hmm in zip(pfam_ids, hmms):
+        pfam_id_to_hmm_id[ID] = hmm.name
+
+    # display first three items to show what the dict is
+    dict(list(pfam_id_to_hmm_id.items())[0:3])
+
+    # remove empty rows or pfam ids that errored out or couldn't be downloaded
+    table_s8 = table_s8.filter(cond=pd.col("PFAM (Hmmsearch, E1)") != "")
+    table_s8 = table_s8.filter(cond=pd.col("PFAM (Hmmsearch, E1)").isin(pfam_id_to_hmm_id))
+
+    table_s8['HMM_id'] = [pfam_id_to_hmm_id[x] for x in table_s8["PFAM (Hmmsearch, E1)"]]
+    print(table_s8.head())
+
+    # make dict for hmm_id -> arabidopsis gene
+    hmm_to_arab_gene = {}
+    for index, row in table_s8.iterrows():
+        hmm_id = row['HMM_id']
+        arab_id = row['Arabidopsis thaliana gene ID (TAIR assembly)']
+        
+        if hmm_id not in hmm_to_arab_gene:
+            hmm_to_arab_gene[hmm_id] = [arab_id]
+        else:
+            if arab_id not in hmm_to_arab_gene[hmm_id]:
+                hmm_to_arab_gene[hmm_id].append(arab_id)
+
+    # save to file
+    with open("hmm_to_arab_gene.pkl", "wb+") as f:
+        pickle.dump(hmm_to_arab_gene, f)
 
 def big_boy_hmmscan():
     # make intermediates folder and hits_by_sequence
@@ -29,9 +117,16 @@ def big_boy_hmmscan():
         print(genome, "number of hits:", sum([len(list(hits)) for hits in hits_by_sequence]))
 
 def main():
-    # only need to run once, writes to intermediates/hits_by_sequence/{genome}_hits_by_sequence.pkl files
-    big_boy_hmmscan()
+    # only need to run these big functions once, they write results to files
 
+    # writes to hmms folder
+    download_hmms()
+
+    # writes to hmm_to_arabidopsis_gene.pkl
+    create_hmm_to_arabidopsis_gene_pkl()
+
+    # writes to intermediates/hits_by_sequence/{genome}_hits_by_sequence.pkl files
+    big_boy_hmmscan()
 
     ######################################################################
     # analyze results of big_boy_hmmscan
