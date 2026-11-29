@@ -61,7 +61,7 @@ class protein_profile_HMM:
     # all probabilities are stored as x = - ln(probability) by convention of the .hmm file
     # so converting back to probability requires e^{-x}
 
-    # transition probability within layers, a[n,i,j] = P(state j_n | state i_{n-1})
+    # transition probability within layers, a[n,i,j] = P(state j_n | state i_{n-1}) = p(i_{n-1} -> j_n)
     # so i or j would be the M, D, or I state
     a: np.ndarray
 
@@ -127,9 +127,9 @@ class protein_profile_HMM:
             for i, line in enumerate(content):
                 print(line)
                 if line.startswith("NAME"):
-                    self.name = line.split(" ")[-1]
+                    self.name = line.split()[-1]
                 if line.startswith("LENG"):
-                    self.length = int(line.split(" ")[-1])
+                    self.length = int(line.split()[-1])
                 if line.startswith("HMM "):
                     HMM_start = i
                     break
@@ -149,17 +149,17 @@ class protein_profile_HMM:
                     break
 
                 # split by spaces, remove empty strings, and remove the last 5 things that are just descriptors
-                match_nums = [x for x in content[l].split(" ") if x != ""][:-5]
+                match_nums = content[l].split()[:-5]
                 print(match_nums)
                 layer = int(match_nums[0])
                 self.b[layer - 1] = np.asarray(match_nums[1:], dtype=float)
 
                 # ignore insertion data, since i'm using my own background from mean_residue_frequencies
-                insertion_nums = [x for x in content[l+1].split(" ") if x != ""]
-                self.n = np.asarray(insertion_nums, dtype=float)
+                # insertion_nums = content[l+1].split()
+                # self.n = np.asarray(insertion_nums, dtype=float)
 
                 # print(content[l+2])
-                transition_nums = [x for x in content[l+2].split(" ") if x != ""]
+                transition_nums = content[l+2].split()
                 transition_nums = [np.inf if x == "*" else x for x in transition_nums]
                 transition_nums = np.asarray(transition_nums, dtype=float)
                 # print(transition_nums)
@@ -177,8 +177,88 @@ class protein_profile_HMM:
                 self.a[layer - 1, self.find_ls['M'], self.find_ls['D']] = transition_nums[5]
                 self.a[layer - 1, self.find_ls['D'], self.find_ls['D']] = transition_nums[6]
 
-    
 
+    def visualize_profile_hmm(self, output="profile_hmm"):
+        """
+        Assumes hmm.transitions[k] stores HMMER's seven transition values
+        in order: MM, MI, MD, IM, II, DM, DD.
+        Values are -ln(probability); np.inf means no transition.
+
+        Mostly written by ChatGPT with multiple manual fixes by Grady King
+        """
+        g = graphviz.Digraph("profile_hmm")
+        g.attr(rankdir="LR", splines="true", nodesep="0.25", ranksep="0.45")
+        g.attr("edge", fontsize="8", arrowsize="0.65")
+        g.attr("node", fontsize="9")
+
+        def add_state(name, label, shape, color):
+            g.node(name, label, shape=shape, style="filled",
+                fillcolor=color, margin="0.06")
+
+        def add_edge(source, target, logp):
+            if np.isfinite(logp):
+                p = np.exp(-logp)
+                g.edge(source, target, label=f"{p:.3f}")
+
+        # Boundary states and model states
+        g.node("B", "B", shape="circle")
+        g.node("E", "E", shape="circle")
+
+        add_edge("B", "M1", 0)
+        add_edge(f"M{self.length}", "E", 0)
+
+        for k in range(1, self.length + 1):
+            add_state(f"M{k}", f"M{k}", "circle", "#ff9d4d")
+            add_state(f"I{k}", f"I{k}", "circle", "#ffffff")
+            add_state(f"D{k}", f"D{k}", "diamond", "#ff4d4d")
+
+            # Keep each position's three states in one vertical rank.
+            with g.subgraph() as rank:
+                rank.attr(rank="same")
+                rank.node(f"M{k}")
+                if k < self.length:
+                    rank.node(f"D{k}")
+
+        #     # Emission table for M_k. This shows the highest-probability
+        #     # amino acids to keep a large graph readable; use all 20 if desired.
+        #     probs = np.exp(-hmm.b[k - 1])
+        #     top = np.argsort(probs)[::-1][:5]
+        #     emission_text = "\\n".join(
+        #         f"{hmm.possible_observations[j]} {probs[j]:.3f}" for j in top
+        #     )
+        #     g.node(f"emit{k}", emission_text, shape="box",
+        #         fontsize="7", color="#b7d7b0")
+
+        #     # Invisible edge encourages the emission table to sit above M_k.
+        #     g.edge(f"emit{k}", f"M{k}", style="invis", weight="10")
+
+        # # Internal transitions from model position k to k+1.
+        # # HMMER's seven values describe:
+        # # MM: M_k -> M_(k+1), MI: M_k -> I_k, MD: M_k -> D_(k+1)
+        # # IM: I_k -> M_(k+1), II: I_k -> I_k
+        # # DM: D_k -> M_(k+1), DD: D_k -> D_(k+1)
+        for k in range(1, self.length):
+            for i, row in enumerate(self.a[k]):
+                for j, val in enumerate(row):
+                    if i == self.layer_states.index('I') and (j == self.layer_states.index('I') or j == self.layer_states.index('M')):
+                        add_edge(f"{self.layer_states[j]}{k}", 
+                                                     f"{self.layer_states[i]}{k}", 
+                                                     val)
+                    else:
+                        add_edge(f"{self.layer_states[j]}{k}", 
+                             f"{self.layer_states[i]}{k+1}", 
+                             val)
+            # mm, mi, md, im, ii, dm, dd = (1,1,1,1,1,1,1)
+
+            # add_edge(f"M{k}", f"M{k+1}", mm)
+            # add_edge(f"M{k}", f"I{k}",   mi)
+            # add_edge(f"M{k}", f"D{k+1}", md)
+            # add_edge(f"I{k}", f"M{k+1}", im)
+            # add_edge(f"I{k}", f"I{k}",   ii)
+            # add_edge(f"D{k}", f"M{k+1}", dm)
+            # add_edge(f"D{k}", f"D{k+1}", dd)
+
+        return g.render(output, format="png", cleanup=True)
 
 
 
@@ -464,7 +544,7 @@ def main():
     # find_mean_residue_frequencies()
 
     profile_HMM = protein_profile_HMM("../0_cheaterhmmer/hmms/PF18345.hmm.gz")
-    profile_HMM
+    profile_HMM.visualize_profile_hmm()
     
     # hmm = HMM(  
     #     pi = [.2, .8],
