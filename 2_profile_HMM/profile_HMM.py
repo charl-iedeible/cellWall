@@ -55,16 +55,23 @@ def find_mean_residue_frequencies():
     print('sums to:', sum(aa_freq.values()))
 
 class protein_profile_HMM:
+    name: str
+    length: int
+
+    # all probabilities are stored as x = - ln(probability) by convention of the .hmm file
+    # so converting back to probability requires e^{-x}
 
     # transition probability within layers, a[n,i,j] = P(state j_n | state i_{n-1})
     # so i or j would be the M, D, or I state
     a: np.ndarray
 
-    # transition probability in flanking states (S,N,B,E,J,C,T) where t[i,j] = P(state j | state i) or p(i -> j)
+    # transition probability in flanking states (S,N,B,E,J,C,T) and B -> M_1, M_k -> E, D_k -> E 
+    # where t[i,j] = P(state j | state i) or p(i -> j)
     # stored separately since t doesn't depend on the layer
     t: np.ndarray
 
-    # observation likelihoods within layers, b[n,i,o] = P(observation o | state i_n) (also called emission probabilities)
+    # observation likelihoods within layers, b[n,o] = P(observation o | state M_n) (also called emission probabilities)
+    # only need to store the likelihoods for M, since the likelihoods for I are in self.n, and deletion doesn't use an obsevation
     # where o is the index of the observation in possible_observations
     b: np.ndarray
 
@@ -73,7 +80,8 @@ class protein_profile_HMM:
     # instead I just calculated it using the .fa files in find_mean_residue_frequencies() see above 
     n: np.ndarray
 
-    layer_states = ['M', 'D', 'I']
+    layer_states = ['M', 'I', 'D']
+    find_ls = {n: ['M', 'I', 'D'].index(n) for n in ['M', 'I', 'D']}
     transition_states = ['S', 'N', 'B', 'E', 'J', 'C', 'T']
 
     # the 20 amino acids
@@ -95,12 +103,13 @@ class protein_profile_HMM:
             self.n = pickle.load(f).values()
 
         self.read_hmm_file(file_path)
+
         # the transitions in t, as described here https://pubmed.ncbi.nlm.nih.gov/22039361/
         # are defined by the length of the query sequence L and the length of the model M
+        # so they will change every query
         # tNN = tCC = tJJ = L / (L+3)
         # tNB = tCT = tJB = 3 / (L+3)
-        # tRR = L / (L+1)
-        # tB -> M_k = 2 / (M(M+1))
+        # tB -> M_1 = 1.0
         # t M_k -> E = 1.0
         # t EC = 0.5
         # t EJ = 0.5
@@ -112,8 +121,65 @@ class protein_profile_HMM:
 
     def read_hmm_file(self, file_path:str):
         with gzip.open(file_path, 'rt') as f:
-            for line in f:
+            content = f.read().split("\n")
+            HMM_start = -1
+
+            for i, line in enumerate(content):
                 print(line)
+                if line.startswith("NAME"):
+                    self.name = line.split(" ")[-1]
+                if line.startswith("LENG"):
+                    self.length = int(line.split(" ")[-1])
+                if line.startswith("HMM "):
+                    HMM_start = i
+                    break
+
+            # make a[n, i, j] array full of infinities, since that equals zero probability
+            num_layer_states = len(self.layer_states)
+            self.a = np.full((self.length, num_layer_states, num_layer_states), np.inf)
+
+            # make b[n,o] array full of infinities
+            num_obs = len(self.possible_observations)
+            self.b = np.full((self.length, num_obs), np.inf)
+
+            # start at layer 1, which is 5 lines after the HMM line, and skip by 3 until the end
+            for l in range(HMM_start+5, len(content), 3):
+                print(content[l])
+                if content[l].startswith("//"):
+                    break
+
+                # split by spaces, remove empty strings, and remove the last 5 things that are just descriptors
+                match_nums = [x for x in content[l].split(" ") if x != ""][:-5]
+                print(match_nums)
+                layer = int(match_nums[0])
+                self.b[layer - 1] = np.asarray(match_nums[1:], dtype=float)
+
+                # ignore insertion data, since i'm using my own background from mean_residue_frequencies
+                insertion_nums = [x for x in content[l+1].split(" ") if x != ""]
+                self.n = np.asarray(insertion_nums, dtype=float)
+
+                # print(content[l+2])
+                transition_nums = [x for x in content[l+2].split(" ") if x != ""]
+                transition_nums = [np.inf if x == "*" else x for x in transition_nums]
+                transition_nums = np.asarray(transition_nums, dtype=float)
+                # print(transition_nums)
+                
+                # a[n,i,j] = P(state j_n | state i_{n-1})
+                # so a[layer - 1] is a 2d matrix 
+                # the file is in order m -> m, m -> i, m -> d, i -> m, i -> i, d -> m, d -> d
+                # so then for example the second would go into a[layer - 1, index(i), index(m)]
+                
+                self.a[layer - 1, self.find_ls['M'], self.find_ls['M']] = transition_nums[0]
+                self.a[layer - 1, self.find_ls['I'], self.find_ls['M']] = transition_nums[1]
+                self.a[layer - 1, self.find_ls['D'], self.find_ls['M']] = transition_nums[2]
+                self.a[layer - 1, self.find_ls['M'], self.find_ls['I']] = transition_nums[3]
+                self.a[layer - 1, self.find_ls['I'], self.find_ls['I']] = transition_nums[4]
+                self.a[layer - 1, self.find_ls['M'], self.find_ls['D']] = transition_nums[5]
+                self.a[layer - 1, self.find_ls['D'], self.find_ls['D']] = transition_nums[6]
+
+    
+
+
 
 
 
@@ -397,7 +463,7 @@ def main():
     # only read to run once
     # find_mean_residue_frequencies()
 
-    profile_HMM = protein_profile_HMM("../0_cheaterhmmer/hmms/PF00004.hmm.gz")
+    profile_HMM = protein_profile_HMM("../0_cheaterhmmer/hmms/PF18345.hmm.gz")
     profile_HMM
     
     # hmm = HMM(  
