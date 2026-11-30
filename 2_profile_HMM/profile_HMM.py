@@ -62,6 +62,7 @@ class protein_profile_HMM:
     # so converting back to probability requires e^{-x}
 
     # transition probability within layers, a[n,i,j] = P(state j_n | state i_{n-1}) = p(i_{n-1} -> j_n)
+    # except for i -> i which is p(I_n -> I_n) and m -> i which is p(M_n -> I_n)
     # so i or j would be the M, D, or I state
     a: np.ndarray
 
@@ -125,7 +126,7 @@ class protein_profile_HMM:
             HMM_start = -1
 
             for i, line in enumerate(content):
-                print(line)
+                # print(line)
                 if line.startswith("NAME"):
                     self.name = line.split()[-1]
                 if line.startswith("LENG"):
@@ -144,13 +145,13 @@ class protein_profile_HMM:
 
             # start at layer 1, which is 5 lines after the HMM line, and skip by 3 until the end
             for l in range(HMM_start+5, len(content), 3):
-                print(content[l])
+                # print(content[l])
                 if content[l].startswith("//"):
                     break
 
                 # split by spaces, remove empty strings, and remove the last 5 things that are just descriptors
                 match_nums = content[l].split()[:-5]
-                print(match_nums)
+                # print(match_nums)
                 layer = int(match_nums[0])
                 self.b[layer - 1] = np.asarray(match_nums[1:], dtype=float)
 
@@ -260,6 +261,45 @@ class protein_profile_HMM:
 
         return g.render(output, format="png", cleanup=True)
 
+    def forward_algorithm(self, observations: list[any]) -> float:
+        # $\alpha_t(j) = p(o_1, o_2, ..., o_t, q_t = j | \lambda)$
+        # build P(O) iteratively using the forward algorithm $$O(N^2 T)$$
+
+        # alpha is indexed as t, state, so # observations x # states
+        alpha = np.zeros((len(observations), len(self.states))) # 
+        # print(alpha)
+
+        # find indices of the observations in the possible_observations table
+        observation_indices = [self.possible_observations.index(o) for o in observations]
+        # print(observations, observation_indices)
+
+        # for each state, compute initial alphas for first step
+        for j in range(len(self.states)):
+            # get P(state | start) * P(first observation | state)
+            alpha[0, j] = self.pi[j] * self.b[j, observation_indices[0]]
+
+        # print(alpha[0, :])
+
+        # then, for each step, add a new observation to each path
+
+        # $$\alpha_t(j) = \sum_{i=1}^n \alpha_{t-1}(i) a_{ij} b_j(o_t)$$
+
+        # $$\alpha_{t-1} (i)$$ is stored in alpha[t-1,i]
+
+        # bad non-numpy method, but it works
+        # TODO: modify using numpy.linalg.multi_dot
+        for t in range(1, len(observations)):
+            for j in range(len(self.states)):
+                # print(t, j, [np.round((alpha[t-1, i], self.a_ij[j, i], self.b[j, observation_indices[t]]), 5) for i in range(len(self.states))])
+                alpha[t, j] = sum([(alpha[t-1, i] * self.a_ij[j, i] * self.b[j, observation_indices[t]]) for i in range(len(self.states))])
+
+        # print(alpha)
+
+        # store in alpha for later use
+        self.alpha = alpha
+
+        # use np.prod and np.sum across axes
+        return np.sum(alpha[-1, :])
 
 
 
@@ -545,6 +585,9 @@ def main():
 
     profile_HMM = protein_profile_HMM("../0_cheaterhmmer/hmms/PF18345.hmm.gz")
     profile_HMM.visualize_profile_hmm()
+
+    print(profile_HMM.a)
+    print(profile_HMM.b)
     
     # hmm = HMM(  
     #     pi = [.2, .8],
