@@ -875,6 +875,29 @@ def run_random_MSV_algo(_):
     )
     return _worker_hmm.MSV(sequence)
 
+def monte_carlo_both(hmm:protein_profile_HMM, n: int=1000000, l: int=50) -> list[float]:
+    """
+    Do both with same sequences to see how scores compare
+    """
+    with open('mean_residue_frequencies.pkl', 'rb') as f:
+            probs = pickle.load(f)
+    
+    population = list(probs.keys())
+    vals = list(probs.values())
+
+    vals_x = []
+    vals_y = []
+    for _ in tqdm.trange(n):
+        seq = random.choices(population, vals, k = l)
+        vals_x.append(hmm.forward_algorithm(seq))
+        vals_y.append(hmm.MSV(seq))
+
+    plt.plot(vals_x, vals_y, '.')
+    plt.xlabel("forward score (e^{-x} = p(sequence))")
+    plt.ylabel("MSV score (e^{-x} = p(sequence))")
+    plt.title("MSV score is decent approximation of forward score")
+    plt.savefig("forward_score_vs_MSV.png", bbox_inches='tight')
+
 def main():
     os.chdir("2_profile_HMM")
 
@@ -923,7 +946,7 @@ def main():
     print("MSV parallel:", time.monotonic() - start)
     # 9.6x faster than serial -> 320x faster than forward serial with 16 processes on my machine
 
-    
+    monte_carlo_both(profile_HMM, n = 10000)
 
 if __name__ == "__main__":
     main()
