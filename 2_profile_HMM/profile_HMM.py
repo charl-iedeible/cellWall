@@ -4,6 +4,12 @@ import pickle
 import gzip
 import math
 import functools
+import tqdm
+import random
+from line_profiler import profile
+import multiprocessing
+import time
+
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -139,6 +145,17 @@ class protein_profile_HMM:
         self.a[(('E', None), ('J', None))] = - math.log(0.5)
         # t SN = 1.0
         self.a[(('S', None), ('N', None))] = -math.log(1.0)
+
+        # precompute conversion tables
+        self.incoming_active = {
+            state: self.find_incoming_active(state)
+            for state in self.active_states
+        }
+
+        self.incoming_silent = {
+            state: self.find_incoming_silent(state)
+            for state in self.silent_states
+        }
 
     def read_hmm_file(self, file_path:str):
         with gzip.open(file_path, 'rt') as f:
@@ -583,6 +600,7 @@ class protein_profile_HMM:
 
         return output
 
+    @profile
     def forward_algorithm(self, observations: list[str]) -> float:
         # update the transition probabilities that depend on the length of the observation
         obs_length = len(observations)
@@ -612,21 +630,19 @@ class protein_profile_HMM:
             # active states consume an observation
             for a_s in self.active_states:
 
-                incoming_states: list[tuple[str, int|None]] = self.find_incoming_active(a_s)
-                # insert code to define which states come into this active state (on previous i)
-
+                incoming_states: list[tuple[str, int|None]] = self.incoming_active[a_s]
 
                 self.alpha[(a_s, i)] = self.b[(a_s, amino_acid)] \
                       - functools.reduce(np.logaddexp, \
                         [-1 * (self.alpha[(inc_state, i-1)] + self.a[(inc_state, a_s)]) for inc_state in incoming_states])
-            
+
             # silent states do not consume an observation
             for s_s in self.silent_states:
                 if s_s[0] == "S":
                     self.alpha[(s_s, i)] = math.inf
                     continue
 
-                incoming_states: list[tuple[str, int|None]] = self.find_incoming_silent(s_s)
+                incoming_states: list[tuple[str, int|None]] = self.incoming_silent[s_s]
                 # insert code to define which states come into this silent state (on same i)
                 
                 self.alpha[(s_s, i)] = - functools.reduce(np.logaddexp, [-1 * (self.alpha[(inc_state, i)] + self.a[(inc_state, s_s)]) for inc_state in incoming_states])
@@ -634,6 +650,7 @@ class protein_profile_HMM:
         # return the negative log probability of T, the last state of the profile
         return self.alpha[(('T', None), obs_length)]
 
+    @profile
     def find_incoming_active(self, active_state: tuple[str, int | None]) -> list[tuple[str, int | None]]:
         match active_state:
             case ('N', None):
@@ -642,18 +659,18 @@ class protein_profile_HMM:
                 return [('E', None), ('C', None)]
             case ('J', None):
                 return [('E', None), ('J', None)]
+            case ('M', i):
+                if i == 1:
+                    return [('B', None)]
+                elif i == 2:
+                    return [('M', 1), ('I', 1)]
+                else:
+                    return [('M', active_state[1] - 1), ('I', active_state[1] - 1), ('D', active_state[1] - 1)]
+            case ('I', i):
+                return [('M', i), ('I', i)]
             case _:
-                pass
-        if active_state[0] == "M":
-            if active_state[1] == 1:
-                return [('B', None)]
-            if active_state[1] == 2:
-                return [('M', 1), ('I', 1)]
-            elif active_state[1] is not None:
-                return [('M', active_state[1] - 1), ('I', active_state[1] - 1), ('D', active_state[1] - 1)]
-        elif active_state[0] == "I":
-            return [('M', active_state[1]), ('I', active_state[1])]
-        raise ValueError("unsupported event:", active_state[0], active_state[1])
+                raise ValueError("unsupported event:", active_state[0], active_state[1])
+        
 
     def find_incoming_silent(self, silent_state: tuple[str, int | None]) -> list[tuple[str, int | None]]:
             match silent_state:
@@ -674,6 +691,52 @@ class protein_profile_HMM:
                     return [('M', silent_state[1] - 1), ('D', silent_state[1] - 1)]
             raise ValueError("unsupported event:", silent_state[0], silent_state[1])
 
+def monte_carlo_tau_serial(hmm:protein_profile_HMM, n: int=1000000, l: int=50) -> list[float]:
+    """
+    Run forward n times with random sequences of length l, to be interpolated or something
+    """
+    with open('mean_residue_frequencies.pkl', 'rb') as f:
+        probs = pickle.load(f)
+
+    population = list(probs.keys())
+    vals = list(probs.values())
+    rtn = []
+    
+    for _ in tqdm.trange(n):
+        seq = random.choices(population, vals, k = l)
+        rtn.append(hmm.forward_algorithm(seq))
+    return rtn
+
+def monte_carlo_tau_parallel(hmm:protein_profile_HMM, n: int=1000000, l: int=50) -> list[float]:
+    """
+    Run forward n times with random sequences of length l, to be interpolated or something
+    """
+    with open('mean_residue_frequencies.pkl', 'rb') as f:
+        probs = pickle.load(f)
+
+    population = list(probs.keys())
+    vals = list(probs.values())
+    with multiprocessing.Pool(16, initializer=_init_worker, initargs=(hmm, population, vals, l)) as pool:
+        return pool.map(run_random_forward_algo, range(n), chunksize=max(1, n // (16 * 4)))
+
+def _init_worker(hmm, population, weights, length):
+    global _worker_hmm, _worker_population, _worker_weights
+    global _worker_length, _worker_rng
+
+    _worker_hmm = hmm
+    _worker_population = population
+    _worker_weights = weights
+    _worker_length = length
+    _worker_rng = random.Random()  # independently seeded in each process
+
+def run_random_forward_algo(_):
+    sequence = _worker_rng.choices(
+        _worker_population,
+        weights=_worker_weights,
+        k=_worker_length,
+    )
+    return _worker_hmm.forward_algorithm(sequence)
+
 def main():
     os.chdir("2_profile_HMM")
 
@@ -688,8 +751,21 @@ def main():
     # the random protein sequence has a lower probability (higher negative log probability) than the specially chosen protein sequence above, nice!
     print(profile_HMM.forward_algorithm(list("SVGFKAGVKEYKLTYYTPEYETKDTDI")))
 
+    # multihit versus one hit plus random
+    print(profile_HMM.forward_algorithm(list("YCRYCKFWLRNGCKYGDKCRFAHYCRYYCRYCKFWLRNGCKYGDKCRFAHYCRY")))
+    print(profile_HMM.forward_algorithm(list("YCRYCKFWLRNGCKYGDKCRFAHYCRYSVGFKAGVKEYKLTYYTPEYETKDTDI")))
+
     # print(profile_HMM.a)
     # print(profile_HMM.b)
+
+    # start = time.monotonic()
+    # monte_carlo_tau_serial(profile_HMM, n = 10000)
+    # print("monte carlo serial:", time.monotonic() - start)
+
+    start = time.monotonic()
+    monte_carlo_tau_parallel(profile_HMM, n = 10000)
+    print("monte carlo parallel:", time.monotonic() - start)
+    # 8.6x faster with 16 processes on my machine
 
 if __name__ == "__main__":
     main()
