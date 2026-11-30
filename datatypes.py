@@ -122,13 +122,21 @@ class Gene(Node):
         self.name = name
 
         # Arabidopsis reference gene with the closest 3-mer match.
-        self.arth_match = arth_match
+        self.arth_match: Arth_Gene | None = None
 
     @property
     def length(self) -> int:
         """GFF3 coordinates are 1-based and inclusive."""
         return self.end - self.start + 1
 
+class Arth_Gene(Node):
+    def __init__(self, gene_id: str, chromosome: Node):
+        super().__init__(node_id=gene_id, parent=chromosome)
+        self.start: int = 0
+        self.end: int = 0
+        self.strand: bool | None = None
+        self.sequence: str | None = None
+        
 class Analysis(Node):
     """
     Charlie Deible
