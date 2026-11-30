@@ -4,6 +4,13 @@ import graphviz
 import os
 import pickle
 import gzip
+import math
+
+
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.patches import FancyArrowPatch
+from matplotlib.path import Path
 
 
  # TODO: convert this into log space so there aren't underflow issues
@@ -61,29 +68,23 @@ class protein_profile_HMM:
     # all probabilities are stored as x = - ln(probability) by convention of the .hmm file
     # so converting back to probability requires e^{-x}
 
-    # transition probability within layers, a[n,i,j] = P(state j_n | state i_{n-1}) = p(i_{n-1} -> j_n)
-    # except for i -> i which is p(I_n -> I_n) and m -> i which is p(M_n -> I_n)
-    # so i or j would be the M, D, or I state
-    a: np.ndarray
+    # transition probabilities a[(state, layer i), (state, layer j)] = p(state S_i -> state S_j)
+    # so p(M_12 -> M_13) = a[(('M', 12), ('M', 13))]
+    # p(M_5 -> E) = a[(('M',5), ('E', None))]
+    a: dict[tuple[tuple[str, int | None], tuple[str, int | None]], float]
 
-    # transition probability in flanking states (S,N,B,E,J,C,T) and B -> M_1, M_k -> E, D_k -> E 
-    # where t[i,j] = P(state j | state i) or p(i -> j)
-    # stored separately since t doesn't depend on the layer
-    t: np.ndarray
+    # observation likelihood b[((M, l), o)] = P(state M_l -> observation o) (also called emission probabilities)
+    # so p(M_1 -> A) = b[(('M', 1), 'A')]
+    b: dict[tuple[tuple[str, int | None], str], float]
 
-    # observation likelihoods within layers, b[n,o] = P(observation o | state M_n) (also called emission probabilities)
-    # only need to store the likelihoods for M, since the likelihoods for I are in self.n, and deletion doesn't use an obsevation
-    # where o is the index of the observation in possible_observations
-    b: np.ndarray
+    # one of each of these will be made for the length of the query
+    # M and I in active states, D in silent states
+    layer_states = ['M', 'I', 'D'] 
 
-    # null model observation likelihoods, n[o] = P(observation o) within the null model
-    # page 39 of HMMER3 user guide says it uses mean residue frequencies in Swiss-Prot 50.8 (October 2006)
-    # instead I just calculated it using the .fa files in find_mean_residue_frequencies() see above 
-    n: np.ndarray
-
-    layer_states = ['M', 'I', 'D']
-    find_ls = {n: ['M', 'I', 'D'].index(n) for n in ['M', 'I', 'D']}
-    transition_states = ['S', 'N', 'B', 'E', 'J', 'C', 'T']
+    # must differentiate between "active" states that consume an observation and "silent" states (pg 71 biological sequence analysis)
+    # since calculating forward is different for the two
+    active_states: list[tuple[str, int|None]]
+    silent_states: list[tuple[str, int|None]]
 
     # the 20 amino acids
     possible_observations = ['A', 'C', 'D', 'E', 'F', 'G', 
@@ -94,31 +95,59 @@ class protein_profile_HMM:
     alpha: np.ndarray
     beta: np.ndarray
 
+    # i want this local to the object so it isn't just floating in free space
+    freqs: dict
+
     def __init__(self, file_path: str):
         '''
         Read a .hmm file in from file_path
         '''
 
-        # n is defined as described above
-        with open('mean_residue_frequencies.pkl', 'rb') as f:
-            self.n = pickle.load(f).values()
+        # add flanking states with None layer indicator
+        self.active_states = [('N', None), ('C',None), ('J', None)]
+        self.silent_states = [('S', None), ('B', None), ('E', None), ('T', None)]
 
         self.read_hmm_file(file_path)
 
-        # the transitions in t, as described here https://pubmed.ncbi.nlm.nih.gov/22039361/
+        # add in mean amino acid frequencies as defined by find_mean_residue_frequencies()
+        with open('mean_residue_frequencies.pkl', 'rb') as f:
+            # all of these states have these frequencies -> I_n, N, J, and C
+            self.freqs = pickle.load(f)
+
+            for n in range(1, self.length+1):
+                for amino_acid, freq in self.freqs.items():
+                    self.b[('I', n), amino_acid] = - math.log(freq)
+
+            for amino_acid, freq in self.freqs.items():
+                self.b[('N', None), amino_acid] = - math.log(freq)
+                self.b[('J', None), amino_acid] = - math.log(freq)
+                self.b[('C', None), amino_acid] = - math.log(freq)
+
+        # add in transitions in t, as described here https://pubmed.ncbi.nlm.nih.gov/22039361/
         # are defined by the length of the query sequence L and the length of the model M
         # so they will change every query
+        # also need to take the natural log to be consistent with the rest of the .hmm file
+
         # tNN = tCC = tJJ = L / (L+3)
+        log_l_l3 = - math.log(self.length / (self.length + 3))
+        self.a[(('N', None), ('N', None))] = log_l_l3
+        self.a[(('C', None), ('C', None))] = log_l_l3
+        self.a[(('J', None), ('J', None))] = log_l_l3
         # tNB = tCT = tJB = 3 / (L+3)
+        log_3_l3 = - math.log(3 / (self.length + 3))
+        self.a[(('N', None), ('B', None))] = log_3_l3
+        self.a[(('C', None), ('T', None))] = log_3_l3
+        self.a[(('J', None), ('B', None))] = log_3_l3
         # tB -> M_1 = 1.0
+        self.a[(('B', None), ('M', 1))] = - math.log(1)
         # t M_k -> E = 1.0
+        self.a[(('M', self.length), ('E', None))] = - math.log(1)
         # t EC = 0.5
+        self.a[(('E', None), ('C', None))] = - math.log(0.5)
         # t EJ = 0.5
-    #     self.pi = pi
-    #     self.a_ij = a_ij
-    #     self.b = b
-    #     self.states = states
-    #     self.possible_observations = possible_observations
+        self.a[(('E', None), ('J', None))] = - math.log(0.5)
+        # t SN = 1.0
+        self.a[(('S', None), ('N', None))] = -math.log(1.0)
 
     def read_hmm_file(self, file_path:str):
         with gzip.open(file_path, 'rt') as f:
@@ -135,171 +164,462 @@ class protein_profile_HMM:
                     HMM_start = i
                     break
 
-            # make a[n, i, j] array full of infinities, since that equals zero probability
-            num_layer_states = len(self.layer_states)
-            self.a = np.full((self.length, num_layer_states, num_layer_states), np.inf)
-
-            # make b[n,o] array full of infinities
-            num_obs = len(self.possible_observations)
-            self.b = np.full((self.length, num_obs), np.inf)
+            # make a and b dicts, empty
+            self.a = {}
+            self.b = {}
 
             # start at layer 1, which is 5 lines after the HMM line, and skip by 3 until the end
             for l in range(HMM_start+5, len(content), 3):
-                # print(content[l])
                 if content[l].startswith("//"):
                     break
 
                 # split by spaces, remove empty strings, and remove the last 5 things that are just descriptors
                 match_nums = content[l].split()[:-5]
-                # print(match_nums)
                 layer = int(match_nums[0])
-                self.b[layer - 1] = np.asarray(match_nums[1:], dtype=float)
+                for amino_acid, neg_log in zip(self.possible_observations, match_nums[1:]):
+                    self.b[(('M', layer),amino_acid)] = float(neg_log)
 
                 # ignore insertion data, since i'm using my own background from mean_residue_frequencies
                 # insertion_nums = content[l+1].split()
-                # self.n = np.asarray(insertion_nums, dtype=float)
-
-                # print(content[l+2])
+                
                 transition_nums = content[l+2].split()
-                transition_nums = [np.inf if x == "*" else x for x in transition_nums]
-                transition_nums = np.asarray(transition_nums, dtype=float)
-                # print(transition_nums)
-                
-                # a[n,i,j] = P(state j_n | state i_{n-1})
-                # so a[layer - 1] is a 2d matrix 
-                # the file is in order m -> m, m -> i, m -> d, i -> m, i -> i, d -> m, d -> d
-                # so then for example the second would go into a[layer - 1, index(i), index(m)]
-                
-                self.a[layer - 1, self.find_ls['M'], self.find_ls['M']] = transition_nums[0]
-                self.a[layer - 1, self.find_ls['I'], self.find_ls['M']] = transition_nums[1]
-                self.a[layer - 1, self.find_ls['D'], self.find_ls['M']] = transition_nums[2]
-                self.a[layer - 1, self.find_ls['M'], self.find_ls['I']] = transition_nums[3]
-                self.a[layer - 1, self.find_ls['I'], self.find_ls['I']] = transition_nums[4]
-                self.a[layer - 1, self.find_ls['M'], self.find_ls['D']] = transition_nums[5]
-                self.a[layer - 1, self.find_ls['D'], self.find_ls['D']] = transition_nums[6]
+                transition_nums = [math.inf if x == "*" else float(x) for x in transition_nums]
 
+                # m_l -> m_l+1
+                self.a[(('M', layer), ('M', layer+1))] = transition_nums[0]
 
-    def visualize_profile_hmm(self, output="profile_hmm"):
+                # m_l -> I_l
+                self.a[(('M', layer), ('I', layer))] = transition_nums[1]
+
+                # m_l -> D_l+1
+                self.a[(('M', layer), ('D', layer+1))] = transition_nums[2]
+
+                # I_l -> M_l+1
+                self.a[(('I', layer), ('M', layer+1))] = transition_nums[3]
+
+                # I_l -> I_l (self-loop)
+                self.a[(('I', layer), ('I', layer))] = transition_nums[4]
+
+                # D_l -> M_l+1
+                self.a[(('D', layer), ('M', layer+1))] = transition_nums[5]
+
+                # D_l -> D_l+1
+                self.a[(('D', layer), ('D', layer+1))] = transition_nums[6]
+        
+        # remove inappropriate edges and states that aren't real and can't hurt you
+        del self.a[(('D', 1), ('M', 2))]
+        del self.a[(('D', 1), ('D', 2))]
+        del self.a[(('D', self.length), ('M', self.length+1))]
+        del self.a[(('I', self.length), ('M', self.length+1))]
+
+    def visualize_profile_hmm(
+        self,
+        output="profile_hmm.png",
+        show_emissions=True,
+        emission_count=5,
+    ):
+        """Draw the profile HMM on a fixed grid and save it as a PNG.
+        
+        Unbelievably complicated function written by ChatGPT
         """
-        Assumes hmm.transitions[k] stores HMMER's seven transition values
-        in order: MM, MI, MD, IM, II, DM, DD.
-        Values are -ln(probability); np.inf means no transition.
 
-        Mostly written by ChatGPT with multiple manual fixes by Grady King
-        """
-        g = graphviz.Digraph("profile_hmm")
-        g.attr(rankdir="LR", splines="true", nodesep="0.25", ranksep="0.45")
-        g.attr("edge", fontsize="8", arrowsize="0.65")
-        g.attr("node", fontsize="9")
+        # Treat match-emission rows as the authoritative set of model layers.
+        match_layers = {
+            layer
+            for (state, amino_acid) in self.b
+            for name, layer in [state]
+            if name == "M" and layer is not None
+        }
 
-        def add_state(name, label, shape, color):
-            g.node(name, label, shape=shape, style="filled",
-                fillcolor=color, margin="0.06")
+        if not match_layers:
+            match_layers = set(range(1, self.length + 1))
 
-        def add_edge(source, target, logp):
-            if np.isfinite(logp):
-                p = np.exp(-logp)
-                g.edge(source, target, label=f"{p:.3f}")
+        max_layer = max(match_layers)
 
-        # Boundary states and model states
-        g.node("B", "B", shape="circle")
-        g.node("E", "E", shape="circle")
+        # Insert states are present between match layers, but not after the last M.
+        insert_layers = {
+            layer
+            for (state, amino_acid) in self.b
+            for name, layer in [state]
+            if name == "I"
+            and layer is not None
+            and 1 <= layer < max_layer
+        }
 
-        add_edge("B", "M1", 0)
-        add_edge(f"M{self.length}", "E", 0)
+        finite_transition_states = {
+            state
+            for (source, target), logp in self.a.items()
+            if np.isfinite(logp)
+            for state in (source, target)
+        }
 
-        for k in range(1, self.length + 1):
-            add_state(f"M{k}", f"M{k}", "circle", "#ff9d4d")
-            add_state(f"I{k}", f"I{k}", "circle", "#ffffff")
-            add_state(f"D{k}", f"D{k}", "diamond", "#ff4d4d")
+        delete_layers = {
+            layer
+            for name, layer in finite_transition_states
+            if name == "D" and layer in match_layers
+        }
 
-            # Keep each position's three states in one vertical rank.
-            with g.subgraph() as rank:
-                rank.attr(rank="same")
-                rank.node(f"M{k}")
-                if k < self.length:
-                    rank.node(f"D{k}")
+        states = {
+            ("M", layer) for layer in match_layers
+        } | {
+            ("D", layer) for layer in delete_layers
+        } | {
+            ("I", layer) for layer in insert_layers
+        }
 
-        #     # Emission table for M_k. This shows the highest-probability
-        #     # amino acids to keep a large graph readable; use all 20 if desired.
-        #     probs = np.exp(-hmm.b[k - 1])
-        #     top = np.argsort(probs)[::-1][:5]
-        #     emission_text = "\\n".join(
-        #         f"{hmm.possible_observations[j]} {probs[j]:.3f}" for j in top
-        #     )
-        #     g.node(f"emit{k}", emission_text, shape="box",
-        #         fontsize="7", color="#b7d7b0")
+        # Retain flanking states, but don't re-add out-of-range model states
+        # from active_states, silent_states, or a.
+        states |= {
+            state
+            for state in (set(self.active_states) | set(self.silent_states))
+            if state[1] is None
+        }
+        for source, target in self.a:
+            if source[1] is None:
+                states.add(source)
+            if target[1] is None:
+                states.add(target)
 
-        #     # Invisible edge encourages the emission table to sit above M_k.
-        #     g.edge(f"emit{k}", f"M{k}", style="invis", weight="10")
+        x_left = {"S": -1.6, "N": -0.6, "B": 0.4}
+        x_right = {
+            "E": max_layer + 1.4,
+            "C": max_layer + 2.4,
+            "T": max_layer + 3.4,
+        }
 
-        # # Internal transitions from model position k to k+1.
-        # # HMMER's seven values describe:
-        # # MM: M_k -> M_(k+1), MI: M_k -> I_k, MD: M_k -> D_(k+1)
-        # # IM: I_k -> M_(k+1), II: I_k -> I_k
-        # # DM: D_k -> M_(k+1), DD: D_k -> D_(k+1)
-        for k in range(1, self.length):
-            for i, row in enumerate(self.a[k]):
-                for j, val in enumerate(row):
-                    if i == self.layer_states.index('I') and (j == self.layer_states.index('I') or j == self.layer_states.index('M')):
-                        add_edge(f"{self.layer_states[j]}{k}", 
-                                                     f"{self.layer_states[i]}{k}", 
-                                                     val)
-                    else:
-                        add_edge(f"{self.layer_states[j]}{k}", 
-                             f"{self.layer_states[i]}{k+1}", 
-                             val)
-            # mm, mi, md, im, ii, dm, dd = (1,1,1,1,1,1,1)
+        def position(state):
+            name, layer = state
 
-            # add_edge(f"M{k}", f"M{k+1}", mm)
-            # add_edge(f"M{k}", f"I{k}",   mi)
-            # add_edge(f"M{k}", f"D{k+1}", md)
-            # add_edge(f"I{k}", f"M{k+1}", im)
-            # add_edge(f"I{k}", f"I{k}",   ii)
-            # add_edge(f"D{k}", f"M{k+1}", dm)
-            # add_edge(f"D{k}", f"D{k+1}", dd)
+            if layer is not None:
+                # I_k is shifted right by half a model-column spacing.
+                x = layer + (0.9 if name == "I" else 0.4)
+                y = {"M": 1.0, "D": 0.0, "I": -1.0}[name]
+                return x, y
 
-        return g.render(output, format="png", cleanup=True)
+            if name in x_left:
+                return x_left[name], 1.0
+            if name in x_right:
+                return x_right[name], 1.0
+            if name == "J":
+                return (max_layer + 1) / 2 + 0.4, -3.1
 
-    def forward_algorithm(self, observations: list[any]) -> float:
-        # $\alpha_t(j) = p(o_1, o_2, ..., o_t, q_t = j | \lambda)$
-        # build P(O) iteratively using the forward algorithm $$O(N^2 T)$$
+            raise ValueError(f"Don't know where to place state {state!r}")
 
-        # alpha is indexed as t, state, so # observations x # states
-        alpha = np.zeros((len(observations), len(self.states))) # 
-        # print(alpha)
+        def node_id(state):
+            name, layer = state
+            return name if layer is None else f"{name}{layer}"
 
-        # find indices of the observations in the possible_observations table
-        observation_indices = [self.possible_observations.index(o) for o in observations]
-        # print(observations, observation_indices)
+        fig_width = max(10, 1.1 * max_layer + 5)
+        fig, ax = plt.subplots(figsize=(fig_width, 7.2))
+        ax.set_aspect("equal")
+        ax.axis("off")
 
-        # for each state, compute initial alphas for first step
-        for j in range(len(self.states)):
-            # get P(state | start) * P(first observation | state)
-            alpha[0, j] = self.pi[j] * self.b[j, observation_indices[0]]
+        def add_two_cubic_arrow(start, c1, c2, join, c3, c4, end):
+            """Draw two joined cubic Bézier segments as one arrow."""
+            path = Path(
+                [start, c1, c2, join, c3, c4, end],
+                [
+                    Path.MOVETO,
+                    Path.CURVE4, Path.CURVE4, Path.CURVE4,
+                    Path.CURVE4, Path.CURVE4, Path.CURVE4,
+                ],
+            )
+            return FancyArrowPatch(
+                path=path,
+                arrowstyle="-|>",
+                mutation_scale=8,
+                linewidth=0.9,
+                color="#333333",
+            )
 
-        # print(alpha[0, :])
+        # Draw transitions behind the nodes. Skip any edge that touches a
+        # filtered-out model state, such as M20 or D20.
+        for (source, target), logp in self.a.items():
+            if source not in states or target not in states:
+                continue
+            if not np.isfinite(logp):
+                continue
 
-        # then, for each step, add a new observation to each path
+            probability = np.exp(-logp)
+            start = position(source)
+            end = position(target)
 
-        # $$\alpha_t(j) = \sum_{i=1}^n \alpha_{t-1}(i) a_{ij} b_j(o_t)$$
+            label_x = (start[0] + end[0]) / 2
+            label_y = (start[1] + end[1]) / 2 + 0.10
 
-        # $$\alpha_{t-1} (i)$$ is stored in alpha[t-1,i]
+            if source == target:
+                x, y = start
 
-        # bad non-numpy method, but it works
-        # TODO: modify using numpy.linalg.multi_dot
-        for t in range(1, len(observations)):
-            for j in range(len(self.states)):
-                # print(t, j, [np.round((alpha[t-1, i], self.a_ij[j, i], self.b[j, observation_indices[t]]), 5) for i in range(len(self.states))])
-                alpha[t, j] = sum([(alpha[t-1, i] * self.a_ij[j, i] * self.b[j, observation_indices[t]]) for i in range(len(self.states))])
+                if source[0] == "I":
+                    loop_path = Path(
+                        [
+                            (x - 0.12, y - 0.03),
+                            (x - 0.36, y - 0.03),
+                            (x - 0.40, y - 0.45),
+                            (x,        y - 0.48),
+                            (x + 0.40, y - 0.45),
+                            (x + 0.36, y - 0.03),
+                            (x + 0.12, y - 0.03),
+                        ],
+                        [
+                            Path.MOVETO,
+                            Path.CURVE4, Path.CURVE4, Path.CURVE4,
+                            Path.CURVE4, Path.CURVE4, Path.CURVE4,
+                        ],
+                    )
+                    patch = FancyArrowPatch(
+                        path=loop_path,
+                        arrowstyle="-|>",
+                        mutation_scale=8,
+                        linewidth=0.9,
+                        color="#333333",
+                    )
+                    label_x, label_y = x + 0.35, y - 0.28
+                else:
+                    # Keep the other state loops above their nodes.
+                    patch = FancyArrowPatch(
+                        (x - 0.13, y + 0.08),
+                        (x + 0.13, y + 0.08),
+                        connectionstyle="arc3,rad=1.8",
+                        arrowstyle="-|>",
+                        mutation_scale=8,
+                        linewidth=0.9,
+                        color="#333333",
+                    )
+                    label_x, label_y = x, y + 0.40
+                    
+            elif source[0] == "M" and target[0] == "D":
+                # Keep these labels above the crossing.
+                patch = FancyArrowPatch(
+                    start, end,
+                    connectionstyle="arc3,rad=0.14",
+                    arrowstyle="-|>",
+                    mutation_scale=8,
+                    linewidth=0.9,
+                    color="#333333",
+                    shrinkA=12,
+                    shrinkB=12,
+                )
+                label_y = 0.72
 
-        # print(alpha)
+            elif source[0] == "D" and target[0] == "M":
+                # Keep these labels below the crossing.
+                patch = FancyArrowPatch(
+                    start, end,
+                    connectionstyle="arc3,rad=-0.14",
+                    arrowstyle="-|>",
+                    mutation_scale=8,
+                    linewidth=0.9,
+                    color="#333333",
+                    shrinkA=12,
+                    shrinkB=12,
+                )
+                label_y = 0.28
 
-        # store in alpha for later use
-        self.alpha = alpha
+            elif source[0] == "M" and target[0] == "I":
+                # Place M -> I labels near the insert state, away from D -> D.
+                patch = FancyArrowPatch(
+                    start, end,
+                    arrowstyle="-|>",
+                    mutation_scale=8,
+                    linewidth=0.9,
+                    color="#333333",
+                    shrinkA=12,
+                    shrinkB=12,
+                )
+                label_x = end[0] - 0.22
+                label_y = -0.43
 
-        # use np.prod and np.sum across axes
-        return np.sum(alpha[-1, :])
+            elif source[0] == "I" and target[0] == "M":
+                # Place I -> M labels on the other side of the insert state.
+                patch = FancyArrowPatch(
+                    start, end,
+                    arrowstyle="-|>",
+                    mutation_scale=8,
+                    linewidth=0.9,
+                    color="#333333",
+                    shrinkA=12,
+                    shrinkB=12,
+                )
+                label_x = start[0] + 0.22
+                label_y = -0.43
+
+            elif source[0] == "E" and target[0] == "J":
+                # Route below the model, then approach J's right diamond corner
+                # horizontally.
+                ex, ey = start
+                jx, jy = position(("J", None))
+                end = (jx + 0.16, jy)
+                join = (jx + 1.0, -3.85)
+                patch = add_two_cubic_arrow(
+                    start,
+                    (ex, -3.85),
+                    (jx + 1.6, -3.85),
+                    join,
+                    (jx + 0.55, -3.85),
+                    (jx + 0.55, jy),
+                    end,
+                )
+                label_x = (ex + jx) / 2
+                label_y = -3.85
+
+            elif source[0] == "J" and target[0] == "B":
+                # Leave J horizontally from its left diamond corner, follow a
+                # lower lane, and then curve up into B.
+                jx, jy = position(("J", None))
+                bx, by = position(("B", None))
+                start = (jx - 0.16, jy)
+                join = (jx - 1.0, -4.55)
+                patch = add_two_cubic_arrow(
+                    start,
+                    (jx - 0.55, jy),
+                    (jx - 0.55, -4.55),
+                    join,
+                    (jx - 1.7, -4.55),
+                    (bx - 0.7, -4.55),
+                    (bx, by),
+                )
+                label_x = (jx + bx) / 2
+                label_y = -4.55
+
+            else:
+                patch = FancyArrowPatch(
+                    start, end,
+                    arrowstyle="-|>",
+                    mutation_scale=8,
+                    linewidth=0.9,
+                    color="#333333",
+                    shrinkA=12,
+                    shrinkB=12,
+                )
+
+            ax.add_patch(patch)
+            ax.text(
+                label_x,
+                label_y,
+                f"{probability:.3f}",
+                fontsize=7,
+                ha="center",
+                va="center",
+                bbox={
+                    "facecolor": "white",
+                    "edgecolor": "none",
+                    "alpha": 0.85,
+                    "pad": 1,
+                },
+                zorder=2,
+            )
+
+        # Draw visible states over the edges.
+        for state in states:
+            name, _ = state
+            x, y = position(state)
+
+            if name == "M":
+                marker, color = "s", "#ff9d4d"
+            elif name == "D":
+                marker, color = "o", "#dddddd"
+            elif name in {"I", "N", "C", "J"}:
+                marker, color = "D", "#eeeeee"
+            else:
+                marker, color = "o", "#eeeeee"
+
+            if name in {"S", "T"}:
+                ax.scatter(
+                    [x], [y], s=480, marker="o",
+                    facecolors="none", edgecolors="#333333", linewidths=1,
+                    zorder=3,
+                )
+                ax.scatter(
+                    [x], [y], s=360, marker="o",
+                    facecolors="white", edgecolors="#333333", linewidths=1,
+                    zorder=3,
+                )
+            else:
+                ax.scatter(
+                    [x], [y], s=400, marker=marker,
+                    c=color, edgecolors="#333333", linewidths=1,
+                    zorder=3,
+                )
+
+            label = name if state[1] is None else f"{name}{state[1]}"
+            ax.text(x, y, label, ha="center", va="center", fontsize=8, zorder=4)
+
+        # Emissions for states that are actually shown.
+        if show_emissions:
+            emissions = {}
+
+            for (state, amino_acid), logp in self.b.items():
+                if state not in states or not np.isfinite(logp):
+                    continue
+                emissions.setdefault(state, []).append(
+                    (amino_acid, np.exp(-logp))
+                )
+
+            for state, values in emissions.items():
+                name, _ = state
+                if name not in {"M", "I"}:
+                    continue
+
+                values.sort(key=lambda item: item[1], reverse=True)
+                text = "\n".join(
+                    f"{aa} {p:.3f}"
+                    for aa, p in values[:emission_count]
+                )
+                x, y = position(state)
+
+                if name == "M":
+                    ax.text(x, y + 0.38, text, ha="center", va="bottom", fontsize=6)
+                else:
+                    # Leave room below the state for its self-loop.
+                    ax.text(x, y - 0.85, text, ha="center", va="top", fontsize=6)
+
+        ax.set_xlim(-2.2, max_layer + 4.0)
+        ax.set_ylim(-5.0, 2.2)
+        fig.savefig(output, dpi=200, bbox_inches="tight")
+        plt.close(fig)
+
+        return output
+
+    # def forward_algorithm(self, observations: list[any]) -> float:
+    #     # $\alpha_t(j) = p(o_1, o_2, ..., o_t, q_t = j | \lambda)$
+    #     # build P(O) iteratively using the forward algorithm $$O(N^2 T)$$
+
+    #     # alpha is indexed as t, state, so # observations x # states
+    #     alpha = np.zeros((len(observations), len(self.states))) # 
+    #     # print(alpha)
+
+    #     # find indices of the observations in the possible_observations table
+    #     observation_indices = [self.possible_observations.index(o) for o in observations]
+    #     # print(observations, observation_indices)
+
+    #     # for each state, compute initial alphas for first step
+    #     for j in range(len(self.states)):
+    #         # get P(state | start) * P(first observation | state)
+    #         alpha[0, j] = self.pi[j] * self.b[j, observation_indices[0]]
+
+    #     # print(alpha[0, :])
+
+    #     # then, for each step, add a new observation to each path
+
+    #     # $$\alpha_t(j) = \sum_{i=1}^n \alpha_{t-1}(i) a_{ij} b_j(o_t)$$
+
+    #     # $$\alpha_{t-1} (i)$$ is stored in alpha[t-1,i]
+
+    #     # bad non-numpy method, but it works
+    #     # TODO: modify using numpy.linalg.multi_dot
+    #     for t in range(1, len(observations)):
+    #         for j in range(len(self.states)):
+    #             # print(t, j, [np.round((alpha[t-1, i], self.a_ij[j, i], self.b[j, observation_indices[t]]), 5) for i in range(len(self.states))])
+    #             alpha[t, j] = sum([(alpha[t-1, i] * self.a_ij[j, i] * self.b[j, observation_indices[t]]) for i in range(len(self.states))])
+
+    #     # print(alpha)
+
+    #     # store in alpha for later use
+    #     self.alpha = alpha
+
+    #     # use np.prod and np.sum across axes
+    #     return np.sum(alpha[-1, :])
 
 
 
