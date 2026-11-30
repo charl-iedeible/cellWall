@@ -130,8 +130,8 @@ class Gene(Node):
         return self.end - self.start + 1
 
 class Arth_Gene(Node):
-    def __init__(self, gene_id: str, chromosome: Node):
-        super().__init__(node_id=gene_id, parent=chromosome)
+    def __init__(self, arth_gene_id: str, gene: Node):
+        super().__init__(node_id=arth_gene_id, parent=gene)
         self.start: int = 0
         self.end: int = 0
         self.strand: bool | None = None
