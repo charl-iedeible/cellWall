@@ -90,6 +90,9 @@ class protein_profile_HMM:
     active_states: list[tuple[str, int|None]]
     silent_states: list[tuple[str, int|None]]
 
+    active_MSV_states: list[tuple[str, int|None]]
+    silent_MSV_states: list[tuple[str, int|None]]
+
     # the 20 amino acids
     possible_observations = ['A', 'C', 'D', 'E', 'F', 'G', 
                              'H', 'I', 'K', 'L', 'M', 'N',
@@ -109,6 +112,9 @@ class protein_profile_HMM:
         # add flanking states with None layer indicator
         self.active_states = [('N', None), ('C',None), ('J', None)]
         self.silent_states = [('E', None), ('S', None), ('B', None), ('T', None)]
+
+        self.active_MSV_states = [('N', None), ('C',None), ('J', None)]
+        self.silent_MSV_states = [('E', None), ('S', None), ('B', None), ('T', None)]
 
         self.read_hmm_file(file_path)
 
@@ -155,6 +161,16 @@ class protein_profile_HMM:
         self.incoming_silent = {
             state: self.find_incoming_silent(state)
             for state in self.silent_states
+        }
+
+        self.incoming_MSV_active = {
+                    state: self.find_incoming_MSV_active(state)
+                    for state in self.active_MSV_states
+                }
+        
+        self.incoming_MSV_silent = {
+            state: self.find_incoming_MSV_silent(state)
+            for state in self.silent_MSV_states
         }
 
     def read_hmm_file(self, file_path:str):
@@ -217,6 +233,8 @@ class protein_profile_HMM:
         # add M and I states to active_states
         self.active_states.extend([('M', i) for i in range(1, self.length + 1)])
         self.active_states.extend([('I', i) for i in range(1, self.length)])
+
+        self.active_MSV_states.extend([('M', i) for i in range(1, self.length + 1)])
 
         # add D states to silent_states
         self.silent_states.extend([('D', i) for i in range(2, self.length + 1)])
@@ -691,6 +709,90 @@ class protein_profile_HMM:
                     return [('M', silent_state[1] - 1), ('D', silent_state[1] - 1)]
             raise ValueError("unsupported event:", silent_state[0], silent_state[1])
 
+    def MSV(self, observations: list[str]) -> float:
+        """
+        Compute only vertibi of only matches
+        """
+        # update the transition probabilities that depend on the length of the observation
+        obs_length = len(observations)
+        # tNN = tCC = tJJ = L / (L+3)
+        log_l_l3 = - math.log(obs_length / (obs_length + 3))
+        self.a[(('N', None), ('N', None))] = log_l_l3
+        self.a[(('C', None), ('C', None))] = log_l_l3
+        self.a[(('J', None), ('J', None))] = log_l_l3
+        # tNB = tCT = tJB = 3 / (L+3)
+        log_3_l3 = - math.log(3 / (obs_length + 3))
+        self.a[(('N', None), ('B', None))] = log_3_l3
+        self.a[(('C', None), ('T', None))] = log_3_l3
+        self.a[(('J', None), ('B', None))] = log_3_l3
+
+        # all starting states are 0
+        self.viterbi = {}
+        for a_s in self.active_MSV_states:
+            self.viterbi[(a_s, 0)] = math.inf
+        for s_s in self.silent_MSV_states:
+            self.viterbi[(s_s, 0)] = math.inf
+
+        # except for S, the start state which has starting probability = 1
+        self.viterbi[(("S", None), 0)] = - math.log(1)
+
+        for i, amino_acid in enumerate(observations, start = 1):
+            
+            # active states consume an observation
+            for a_s in self.active_MSV_states:
+
+                incoming_states: list[tuple[str, int|None]] = self.incoming_MSV_active[a_s]
+
+                if a_s[0] == 'M':
+                    self.viterbi[(a_s, i)] = self.b[(a_s, amino_acid)] + self.viterbi[(incoming_states[0], i-1)]
+                else:
+                    self.viterbi[(a_s, i)] = self.b[(a_s, amino_acid)] + min([(self.viterbi[(inc_state, i-1)] + self.a[(inc_state, a_s)]) for inc_state in incoming_states])
+
+            # silent states do not consume an observation
+            for s_s in self.silent_MSV_states:
+                if s_s[0] == "S":
+                    self.viterbi[(s_s, i)] = math.inf
+                    continue
+
+                incoming_states: list[tuple[str, int|None]] = self.incoming_MSV_silent[s_s]
+                # insert code to define which states come into this silent state (on same i)
+                
+                self.viterbi[(s_s, i)] = min([(self.viterbi[(inc_state, i)] + self.a[(inc_state, s_s)]) for inc_state in incoming_states])
+
+        # return the negative log probability of T, the last state of the profile
+        return self.viterbi[(('T', None), obs_length)]
+
+    def find_incoming_MSV_active(self, active_state: tuple[str, int | None]) -> list[tuple[str, int | None]]:
+            match active_state:
+                case ('N', None):
+                    return [('S', None), ('N', None)]
+                case ('C', None):
+                    return [('E', None), ('C', None)]
+                case ('J', None):
+                    return [('E', None), ('J', None)]
+                case ('M', i):
+                    if i == 1:
+                        return [('B', None)]
+                    else:
+                        return [('M', i - 1)]
+                case _:
+                    raise ValueError("unsupported MSV event:", active_state[0], active_state[1])
+            
+    
+    def find_incoming_MSV_silent(self, silent_state: tuple[str, int | None]) -> list[tuple[str, int | None]]:
+            match silent_state:
+                case ('S', None):
+                    return []
+                case ('B', None):
+                    return [('N', None), ('J', None)]
+                case ('E', None):
+                    return [('M', self.length)]
+                case ('T', None):
+                    return [('C', None)]
+                case _:
+                    pass
+            raise ValueError("unsupported MSV event:", silent_state[0], silent_state[1])
+
 def monte_carlo_tau_serial(hmm:protein_profile_HMM, n: int=1000000, l: int=50) -> list[float]:
     """
     Run forward n times with random sequences of length l, to be interpolated or something
@@ -737,6 +839,42 @@ def run_random_forward_algo(_):
     )
     return _worker_hmm.forward_algorithm(sequence)
 
+def monte_carlo_MSV_serial(hmm:protein_profile_HMM, n: int=1000000, l: int=50) -> list[float]:
+    """
+    Run forward n times with random sequences of length l, to be interpolated or something
+    """
+    with open('mean_residue_frequencies.pkl', 'rb') as f:
+        probs = pickle.load(f)
+
+    population = list(probs.keys())
+    vals = list(probs.values())
+    rtn = []
+    
+    for _ in tqdm.trange(n):
+        seq = random.choices(population, vals, k = l)
+        rtn.append(hmm.MSV(seq))
+    return rtn
+
+def monte_carlo_MSV_parallel(hmm:protein_profile_HMM, n: int=1000000, l: int=50) -> list[float]:
+    """
+    Run forward n times with random sequences of length l, to be interpolated or something
+    """
+    with open('mean_residue_frequencies.pkl', 'rb') as f:
+        probs = pickle.load(f)
+
+    population = list(probs.keys())
+    vals = list(probs.values())
+    with multiprocessing.Pool(16, initializer=_init_worker, initargs=(hmm, population, vals, l)) as pool:
+        return pool.map(run_random_MSV_algo, range(n), chunksize=max(1, n // (16 * 4)))
+
+def run_random_MSV_algo(_):
+    sequence = _worker_rng.choices(
+        _worker_population,
+        weights=_worker_weights,
+        k=_worker_length,
+    )
+    return _worker_hmm.MSV(sequence)
+
 def main():
     os.chdir("2_profile_HMM")
 
@@ -758,6 +896,14 @@ def main():
     # print(profile_HMM.a)
     # print(profile_HMM.b)
 
+    # same but for MSV
+    print(profile_HMM.MSV(list("YCRYCKFWLRNGCKYGDKCRFAHYCRY")))
+    print(profile_HMM.MSV(list("SVGFKAGVKEYKLTYYTPEYETKDTDI")))
+
+    # multihit versus one hit plus random
+    print(profile_HMM.MSV(list("YCRYCKFWLRNGCKYGDKCRFAHYCRYYCRYCKFWLRNGCKYGDKCRFAHYCRY")))
+    print(profile_HMM.MSV(list("YCRYCKFWLRNGCKYGDKCRFAHYCRYSVGFKAGVKEYKLTYYTPEYETKDTDI")))
+
     # start = time.monotonic()
     # monte_carlo_tau_serial(profile_HMM, n = 10000)
     # print("monte carlo serial:", time.monotonic() - start)
@@ -766,6 +912,18 @@ def main():
     monte_carlo_tau_parallel(profile_HMM, n = 10000)
     print("monte carlo parallel:", time.monotonic() - start)
     # 8.6x faster with 16 processes on my machine
+
+    start = time.monotonic()
+    monte_carlo_MSV_serial(profile_HMM, n = 10000)
+    print("MSV serial:", time.monotonic() - start)
+    # 33x faster than full forward algorithm
+
+    start = time.monotonic()
+    monte_carlo_MSV_parallel(profile_HMM, n = 10000)
+    print("MSV parallel:", time.monotonic() - start)
+    # 9.6x faster than serial -> 320x faster than forward serial with 16 processes on my machine
+
+    
 
 if __name__ == "__main__":
     main()
