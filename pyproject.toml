@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "biopython>=1.88",
     "graphviz>=0.21",
     "ipykernel>=7.4.0",
     "line-profiler>=5.1.0",
