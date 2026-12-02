@@ -1,0 +1,87 @@
+Timer unit: 1e-09 s
+
+Total time: 5.7544e-05 s
+File: /home/gradyking/CMU/02-601_programming_for_scientists/Group Project/cellWall/2_profile_HMM/profile_HMM.py
+Function: protein_profile_HMM.find_incoming_active at line 671
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   671                                               @profile
+   672                                               def find_incoming_active(self, active_state: tuple[str, int | None]) -> list[tuple[str, int | None]]:
+   673        40       7250.0    181.2     12.6          match active_state:
+   674        40       8287.0    207.2     14.4              case ('N', None):
+   675         1       1196.0   1196.0      2.1                  return [('S', None), ('N', None)]
+   676        39       6986.0    179.1     12.1              case ('C', None):
+   677         1        303.0    303.0      0.5                  return [('E', None), ('C', None)]
+   678        38       6500.0    171.1     11.3              case ('J', None):
+   679         1        200.0    200.0      0.3                  return [('E', None), ('J', None)]
+   680        37       6809.0    184.0     11.8              case ('M', i):
+   681        19       3548.0    186.7      6.2                  if i == 1:
+   682         1        312.0    312.0      0.5                      return [('B', None)]
+   683        18       2925.0    162.5      5.1                  elif i == 2:
+   684         1        322.0    322.0      0.6                      return [('M', 1), ('I', 1)]
+   685                                                           else:
+   686        17       5594.0    329.1      9.7                      return [('M', active_state[1] - 1), ('I', active_state[1] - 1), ('D', active_state[1] - 1)]
+   687        18       3647.0    202.6      6.3              case ('I', i):
+   688        18       3665.0    203.6      6.4                  return [('M', i), ('I', i)]
+   689                                                       case _:
+   690                                                           raise ValueError("unsupported event:", active_state[0], active_state[1])
+
+Total time: 0.0260245 s
+File: /home/gradyking/CMU/02-601_programming_for_scientists/Group Project/cellWall/2_profile_HMM/profile_HMM.py
+Function: protein_profile_HMM.forward_algorithm at line 621
+
+Line #      Hits         Time  Per Hit   % Time  Line Contents
+==============================================================
+   621                                               @profile
+   622                                               def forward_algorithm(self, observations: list[str]) -> float:
+   623                                                   # update the transition probabilities that depend on the length of the observation
+   624         4       3931.0    982.8      0.0          obs_length = len(observations)
+   625                                                   # tNN = tCC = tJJ = L / (L+3)
+   626         4       7480.0   1870.0      0.0          log_l_l3 = - math.log(obs_length / (obs_length + 3))
+   627         4       3782.0    945.5      0.0          self.a[(('N', None), ('N', None))] = log_l_l3
+   628         4       2359.0    589.8      0.0          self.a[(('C', None), ('C', None))] = log_l_l3
+   629         4       1823.0    455.8      0.0          self.a[(('J', None), ('J', None))] = log_l_l3
+   630                                                   # tNB = tCT = tJB = 3 / (L+3)
+   631         4       2302.0    575.5      0.0          log_3_l3 = - math.log(3 / (obs_length + 3))
+   632         4       1490.0    372.5      0.0          self.a[(('N', None), ('B', None))] = log_3_l3
+   633         4       1518.0    379.5      0.0          self.a[(('C', None), ('T', None))] = log_3_l3
+   634         4       1171.0    292.8      0.0          self.a[(('J', None), ('B', None))] = log_3_l3
+   635                                           
+   636                                                   # all starting states are 0
+   637         4      86975.0  21743.8      0.3          self.alpha = {}
+   638       164      27755.0    169.2      0.1          for a_s in self.active_states:
+   639       160      38211.0    238.8      0.1              self.alpha[(a_s, 0)] = math.inf
+   640        92      15702.0    170.7      0.1          for s_s in self.silent_states:
+   641        88      19240.0    218.6      0.1              self.alpha[(s_s, 0)] = math.inf
+   642                                           
+   643                                                   # except for S, the start state which has starting probability = 1
+   644         4       1862.0    465.5      0.0          self.alpha[(("S", None), 0)] = - math.log(1)
+   645                                           
+   646       166      39194.0    236.1      0.2          for i, amino_acid in enumerate(observations, start = 1):
+   647                                                       
+   648                                                       # active states consume an observation
+   649      6642    1271072.0    191.4      4.9              for a_s in self.active_states:
+   650                                           
+   651      6480    1199162.0    185.1      4.6                  incoming_states: list[tuple[str, int|None]] = self.incoming_active[a_s]
+   652                                           
+   653     12960    3394574.0    261.9     13.0                  self.alpha[(a_s, i)] = self.b[(a_s, amino_acid)] \
+   654     12960    8405082.0    648.5     32.3                        - functools.reduce(np.logaddexp, \
+   655      6480    4592764.0    708.8     17.6                          [-1 * (self.alpha[(inc_state, i-1)] + self.a[(inc_state, a_s)]) for inc_state in incoming_states])
+   656                                           
+   657                                                       # silent states do not consume an observation
+   658      3726     690419.0    185.3      2.7              for s_s in self.silent_states:
+   659      3564     672810.0    188.8      2.6                  if s_s[0] == "S":
+   660       162      41678.0    257.3      0.2                      self.alpha[(s_s, i)] = math.inf
+   661       162      27252.0    168.2      0.1                      continue
+   662                                           
+   663      3402     672887.0    197.8      2.6                  incoming_states: list[tuple[str, int|None]] = self.incoming_silent[s_s]
+   664                                                           # insert code to define which states come into this silent state (on same i)
+   665                                                           
+   666      3402    4795606.0   1409.6     18.4                  self.alpha[(s_s, i)] = - functools.reduce(np.logaddexp, [-1 * (self.alpha[(inc_state, i)] + self.a[(inc_state, s_s)]) for inc_state in incoming_states])
+   667                                           
+   668                                                   # return the negative log probability of T, the last state of the profile
+   669         4       6406.0   1601.5      0.0          return self.alpha[(('T', None), obs_length)]
+
+  0.00 seconds - /home/gradyking/CMU/02-601_programming_for_scientists/Group Project/cellWall/2_profile_HMM/profile_HMM.py:671 - protein_profile_HMM.find_incoming_active
+  0.03 seconds - /home/gradyking/CMU/02-601_programming_for_scientists/Group Project/cellWall/2_profile_HMM/profile_HMM.py:621 - protein_profile_HMM.forward_algorithm
