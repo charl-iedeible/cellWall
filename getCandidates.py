@@ -4,6 +4,7 @@
 """
 from collections import Counter
 import pickle
+from itertools import product
 
 def get_3mer_dict(seq: str) -> dict:
     """
@@ -36,7 +37,7 @@ def add_gene_to_ref(ref_dict: dict, gene_dict: dict, name: str) -> dict:
         incorporate a 3-mer dict of a nucleotide sequence into the reference dictionary
     """
     for tmer in gene_dict.keys():
-        ref_dict[tmer].setdefault(gene_dict[tmer], []).append(name)
+        ref_dict[tmer].setdefault(gene_dict[tmer], []).append(name)   # incorporate nested dictionary
     
     return ref_dict
 
@@ -47,15 +48,14 @@ def find_matches(ref_dict: dict, gene_dict: dict, tmer_bound: int, match_bound: 
     """
     match_list = []
 
-    # cycle through all possible 3-mers (included in the reference dictionary)
-    for tmer in ref_dict.keys():
-        if gene_dict.get(tmer):   # make sure 3-mer is in the query sequence
-            # cycle through reference genes that have occurences of that 3-mer within the range allowed by tmer_bound input
-            for num_tmer in range(max(0, gene_dict[tmer] - tmer_bound // 2),   # return 0 if lower range goes into the negatives
-                                  (gene_dict[tmer] + tmer_bound // 2) + 1):
-                match = ref_dict[tmer].get(num_tmer)   # get list of reference genes that match
-                if match:
-                    match_list += match   # concatenate elements to the larger match list
+    # cycle through all tmers present in querey sequence
+    for tmer in gene_dict.keys():
+        # cycle through reference genes that have occurences of that 3-mer within the range allowed by tmer_bound input
+        for num_tmer in range(max(0, gene_dict[tmer] - tmer_bound // 2),   # return 0 if lower range goes into the negatives
+                              (gene_dict[tmer] + tmer_bound // 2) + 1):
+            match = ref_dict[tmer].get(num_tmer)   # get list of reference genes that match
+            if match:
+                match_list += match   # concatenate elements to the larger match list
 
     matches = []
     counts = Counter(match_list)   # returns dictionary with gene name as the key and occurences in the match list as the value, sorted in decreasing order of values
