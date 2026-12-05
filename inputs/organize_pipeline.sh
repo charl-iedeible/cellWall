@@ -1,3 +1,5 @@
+# Charlie Deible
+
 # pseudocode given to chatgpt:
 
 # loop through each folder name in directory in variable 'species_abbr'
