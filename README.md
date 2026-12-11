@@ -41,3 +41,6 @@ The six tree genomes in `/inputs/` were downloaded from [AEGIS](https://projects
 The .hmm files in `0_cheaterhmmer/hmms` were downloaded from the PFAM [InterPro](https://www.ebi.ac.uk/interpro/) API (in `download_hmms` in `cheaterhmmer.py`).
 
 The _Arabidopsis thaliana_ cell wall gene list was downloaded from [Supplemental Table S8](https://pmc.ncbi.nlm.nih.gov/articles/PMC10762515/#sup1).
+
+## Future Directions
+analysis.py was meant to be the highest level implementation of running all of the methods in a factorial study design. This did not reach functionality with this current implementation, but serves as a skeleton of what comparing our methods to several others could look like.
