@@ -1,3 +1,13 @@
+"""
+Written by Grady King w/ ChatGPT for visualizing
+
+This code is a first-version of a Hidden Markov Model class, 
+not necessarily user-friendly or very useful but was useful for me
+to understand HMMs and how I would code them in Python.
+
+Some functions are also tested in test_hmm.py
+"""
+
 import numpy as np
 from itertools import product
 import graphviz
@@ -9,6 +19,22 @@ import graphviz
  #     so then the sum of those products would be -100000 which is fine to represent
  # then the sum of numbers is the same as numpy.logaddexp of the numbers
 class HMM:
+    '''
+    Written by Grady King
+    
+    a Hidden Markov Model describes a series of states and transitions
+    where the next state only depends on the previous state,
+    and states create a series of observations that you can actually see
+
+    the states are "hidden" in that they are not directly seen, you only
+    observe some sample of a distribution that changes depending on the hidden state
+
+    you can use these to model series of observations and the systems that create the observations,
+    like for this class, a series of hot or cold days depending on how many ice creams the author eats
+
+    based entirely on this description of HMMs https://web.stanford.edu/~jurafsky/slp3/A.pdf
+    '''
+
     # initial probability, pi[i] = P(state i | start)
     # where i is the index of the state in states list
     pi: list[float]
@@ -35,40 +61,46 @@ class HMM:
         # TODO: add size checks, dimensions match, etc.
 
     def compute_likelihood_given_state_sequence(self, observations, state_sequence):
-            
-            # compute $$P(O,Q) = P(O|Q) * P(Q) = \prod_i P(o_i | q_i) * \prod_i P(q_i | q_{i-1})$$
-    
-            # for example, P(313, hot hot cold) = P(hot|start) * P(hot|hot) * P(cold|hot)
-            #                                   * P(3|hot) * P(1|hot) * P(3|cold)
-            # which respectfully come from      = pi[1]        * a[1,1]    * a[0,1]
-            #                                   * b[1]["3"]* b[1]["1"]* b[0]["3"]
-            #                                   = .8           * .6         * .4
-            #                                   * .4       * .2             * .1
-            #                                   = 0.001536
-            state_indices = [self.states.index(state) for state in state_sequence]
-    
-            # access pi[first_index]
-            start = self.pi[state_indices[0]]
-            prod = start
-            # find $$P(o_i|q_i)$$ for each pair
-            for i in range(len(state_sequence) - 1):
-                # the pair is i and i + 1
-                # probability of getting state i + 1 given state i
-                prod *= self.a_ij[state_indices[i+1], state_indices[i]]
-    
-            # now get the b
-            observation_indices = [self.possible_observations.index(o) for o in observations]
-            for i in range(len(state_sequence)):
-                prod *= self.b[state_indices[i], observation_indices[i]]
-    
-            # print(state_sequence, prod)
-            return prod
+        # written by Grady King
+        #     
+        # compute $$P(O,Q) = P(O|Q) * P(Q) = \prod_i P(o_i | q_i) * \prod_i P(q_i | q_{i-1})$$
+        # the probability of a series of observations given a hidden state sequence
+
+        # for example, P(313, hot hot cold) = P(hot|start) * P(hot|hot) * P(cold|hot)
+        #                                   * P(3|hot) * P(1|hot) * P(3|cold)
+        # which respectfully come from      = pi[1]        * a[1,1]    * a[0,1]
+        #                                   * b[1]["3"]* b[1]["1"]* b[0]["3"]
+        #                                   = .8           * .6         * .4
+        #                                   * .4       * .2             * .1
+        #                                   = 0.001536
+        state_indices = [self.states.index(state) for state in state_sequence]
+
+        # access pi[first_index]
+        start = self.pi[state_indices[0]]
+        prod = start
+        # find $$P(o_i|q_i)$$ for each pair
+        for i in range(len(state_sequence) - 1):
+            # the pair is i and i + 1
+            # probability of getting state i + 1 given state i
+            prod *= self.a_ij[state_indices[i+1], state_indices[i]]
+
+        # now get the b
+        observation_indices = [self.possible_observations.index(o) for o in observations]
+        for i in range(len(state_sequence)):
+            prod *= self.b[state_indices[i], observation_indices[i]]
+
+        # print(state_sequence, prod)
+        return prod
 
     def naive_likelihood(self, observations: list[any]):
+        # written by Grady King
+        #  
         # for a given list of observations O,
 
         # $$P(O) = \sum_Q P(O,Q)$$ where Q are all of the possible hidden state sequences
         # this is $$O(N^T)$$
+
+        # this computes the same probability as the forward algorithm, but in exponential time
 
         p_o = 0
 
@@ -85,8 +117,10 @@ class HMM:
         return p_o
 
     def forward_algorithm(self, observations: list[any]) -> float:
+        # written by Grady King
+
         # $\alpha_t(j) = p(o_1, o_2, ..., o_t, q_t = j | \lambda)$
-        # build P(O) iteratively using the forward algorithm $$O(N^2 T)$$
+        # build P(O) iteratively using the forward algorithm in polynomial time $$O(N^2 T)$$ 
 
         # alpha is indexed as t, state, so # observations x # states
         alpha = np.zeros((len(observations), len(self.states))) # 
@@ -126,6 +160,8 @@ class HMM:
 
     def backward_algorithm(self, observations: list[any]) -> float:
         """
+        Written by Grady King
+
         compute $\beta_t (i) = p(o_{t+1}, o_{t+2}, ..., o_T | q_t = i)$ using reverse of the forward method
         """
 
@@ -157,6 +193,8 @@ class HMM:
 
     def likelihood(self, observations: list[any]) -> float:
         """
+        Written by Grady King
+
         Compute the likelihood of a particular sequence of observations O:  $$\alpha_t(j) = p(o_1, o_2, ..., o_t, q_t = j | \lambda)$$
 
         There are two ways with N states and a sequence of length T: 
@@ -174,56 +212,59 @@ class HMM:
         return self.forward_algorithm(observations)
 
     def decode(self, observations: list[any]) -> tuple[list[int], list[any]]:
-            """
-            Compute the most probable sequence of states $q_1, ..., q_T$ given series of observations $o_1, ..., o_T$
-    
-            Uses Viterbi algorithm
-    
-            This is a similar algorithm to likelihood, except you take the max probability at each step, and track the backsteps
-            """
-           
+        """
+        Written by Grady King
 
-    
-            # alpha is indexed as t, state, so # observations x # states
-            v_t = np.zeros((len(observations), len(self.states))) # 
-            backprop = [0] * len(observations)
-            # print(alpha)
-    
-            # find indices of the observations in the possible_observations table
-            observation_indices = [self.possible_observations.index(o) for o in observations]
-            # print(observations, observation_indices)
-    
-            # for each state, compute initial v_t for first step
-            initial_v_t = [0.0] * len(self.states)
+        Compute the most probable sequence of states $q_1, ..., q_T$ given series of observations $o_1, ..., o_T$
+
+        Uses Viterbi algorithm
+
+        This is a similar algorithm to likelihood, except you take the max probability at each step, and track the backsteps
+        """
+
+        # alpha is indexed as t, state, so # observations x # states
+        v_t = np.zeros((len(observations), len(self.states))) # 
+        backprop = [0] * len(observations)
+        # print(alpha)
+
+        # find indices of the observations in the possible_observations table
+        observation_indices = [self.possible_observations.index(o) for o in observations]
+        # print(observations, observation_indices)
+
+        # for each state, compute initial v_t for first step
+        initial_v_t = [0.0] * len(self.states)
+        for j in range(len(self.states)):
+            # get P(state | start) * P(first observation | state)
+            v_t[0, j] = self.pi[j] * self.b[j, observation_indices[0]]
+            initial_v_t[j] = v_t[0,j]
+
+        print(initial_v_t)
+        backprop[0] = initial_v_t.index(max(initial_v_t))
+
+        # then, for each step, add a new observation to each path
+
+        # $$v_t(j) = \max_{i=1}^n v_{t-1}(i) a_{ij} b_j(o_t)$$
+
+        # $$v_{t-1} (i)$$ is stored in v_t[t-1,i]
+
+        # bad non-numpy method, but it works
+        # TODO: modify using numpy.linalg.multi_dot
+        for t in range(1, len(observations)):
+            max_v_t = 0.0
+            max_v_index = -1
             for j in range(len(self.states)):
-                # get P(state | start) * P(first observation | state)
-                v_t[0, j] = self.pi[j] * self.b[j, observation_indices[0]]
-                initial_v_t[j] = v_t[0,j]
-    
-            print(initial_v_t)
-            backprop[0] = initial_v_t.index(max(initial_v_t))
-    
-            # then, for each step, add a new observation to each path
-    
-            # $$v_t(j) = \max_{i=1}^n v_{t-1}(i) a_{ij} b_j(o_t)$$
-    
-            # $$v_{t-1} (i)$$ is stored in v_t[t-1,i]
-    
-            # bad non-numpy method, but it works
-            # TODO: modify using numpy.linalg.multi_dot
-            for t in range(1, len(observations)):
-                max_v_t = 0.0
-                max_v_index = -1
-                for j in range(len(self.states)):
-                    v_t[t, j] = max([(v_t[t-1, i] * self.a_ij[j, i] * self.b[j, observation_indices[t]]) for i in range(len(self.states))])
-                    if v_t[t,j] > max_v_t:
-                        max_v_t = v_t[t,j]
-                        max_v_index = j
-                backprop[t] = max_v_index
-    
-            return backprop, [self.states[state] for state in backprop]
+                v_t[t, j] = max([(v_t[t-1, i] * self.a_ij[j, i] * self.b[j, observation_indices[t]]) for i in range(len(self.states))])
+                if v_t[t,j] > max_v_t:
+                    max_v_t = v_t[t,j]
+                    max_v_index = j
+            backprop[t] = max_v_index
+
+        return backprop, [self.states[state] for state in backprop]
 
     def visualize_graph(self):
+        """
+        Visualize the HMM, generated by ChatGPT with Grady King's comments
+        """
         graph = graphviz.Digraph('hmm', comment='A hidden Markov model')
         graph.attr(rankdir="LR")
         
@@ -307,6 +348,11 @@ class HMM:
         graph.render(directory='figure')
 
 def main():
+    """
+    Using the example from the Stanford paper https://web.stanford.edu/~jurafsky/slp3/A.pdf
+
+    making sure that P(O) gives the same value whether using the slow naive version or the faster forward algorithm
+    """
     hmm = HMM(  
         pi = [.2, .8],
         a_ij=np.array([ [.5, .4],

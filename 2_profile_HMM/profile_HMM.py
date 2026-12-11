@@ -10,7 +10,7 @@ from line_profiler import profile
 import multiprocessing
 import time
 
-
+# for visualizing
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyArrowPatch

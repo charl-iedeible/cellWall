@@ -1,3 +1,17 @@
+"""
+Written by Grady King w/ some ChatGPT assistance
+
+This code takes in the six tree genomes in the /inputs/ folder, 
+and using HMMER3 and a description of arabidopsis cell wall families,
+finds which proteins in the tree genomes matches with arabidopsis cell wall proteins.
+
+output is the six pickle files in 0_cheaterhmmer/intermediates/arabidopsis_gene_to_target_genes,
+which is a dict str -> list of arabidopsis gene IDs to ensemble IDs of the proteins that match
+to the same families that the arabidopsis genes match to
+
+Code adapted from identifycellwallgenes.ipynb, very messy version of this final code
+"""
+
 import pyhmmer
 import os
 import pandas as pd
@@ -10,6 +24,12 @@ import time
 from tqdm import tqdm
 
 def download_hmms():
+    """
+    Written by Grady King
+
+    Download all of the .hmm files that the paper says each cell wall gene relates to
+    """
+
     # The .xlsx file comes from a literature review in [this paper](https://pmc.ncbi.nlm.nih.gov/articles/PMC10762515/#kiad267-B46) that found all genes in Arabidopsis that relate to cell wall biosynthesis.
 
     # my goal is to build a model that takes these genes, builds a "profile" of how these proteins look, then I can use the model to predict which genes in a different genome fit with the profile, which are likely also related to cell walls. this file is the laziest possible way of doing that, using the off-the-shelf pyhmmer that calls HMMER3, then I can build from there.
@@ -51,7 +71,13 @@ def download_hmms():
     create_hmm_to_arabidopsis_gene_pkl(hmms, valid_hmm_paths)
 
 def create_hmm_to_arabidopsis_gene_pkl(hmms, valid_hmm_paths):
-    # make a table converting the name of the hmm to the genes associated with it
+    '''
+    Written by Grady King
+
+    create a dictionary from the name of an hmm to the genes associated with it, 
+    when a query protein matches to an hmm family, i can then add that match to
+    every arabidopsis gene for that family with this dict
+    '''
 
     # my goal is to build a model that takes these genes, builds a "profile" of how these proteins look, then I can use the model to predict which genes in a different genome fit with the profile, which are likely also related to cell walls. this file is the laziest possible way of doing that, using the off-the-shelf pyhmmer that calls HMMER3, then I can build from there.
     table_s8 = pd.read_excel("kiad267_supplementary_data.xlsx", sheet_name="Supplemental Table S8", header=1)
@@ -94,6 +120,12 @@ def create_hmm_to_arabidopsis_gene_pkl(hmms, valid_hmm_paths):
         pickle.dump(hmm_to_arab_gene, f)
 
 def big_boy_hmmscan():
+    """
+    Written by Grady King with very minor syntax help with pyhmmer by ChatGPT
+
+    Run hmmscan for every genome, which searches through all of the .hmm files (a flattened version for faster reading)
+    and finds which proteins in this genome match to which HMM families
+    """
     # make intermediates folder and hits_by_sequence
     Path("intermediates/hits_by_sequence").mkdir(parents=True, exist_ok=True)
     

@@ -1,3 +1,9 @@
+"""
+This is testing code for the HMM class, mostly testing that both versions of the forward algorithm work
+
+Almost entirely written by Grady King with help in get_test_cases and the parametrizing from ChatGPT
+"""
+
 import pytest
 from pathlib import Path
 import math
@@ -8,6 +14,13 @@ from HMM import HMM
 TESTS_BASE_PATH = Path("1_hidden_markov_model/tests")
 
 def read_file(file_path:Path) -> list:
+    """
+    Written by Grady King
+
+    Read in a file, where each line is a space seperated list of floating point numbers
+
+    All lines are combined together into one list
+    """
     l = list()
     with open(file_path, 'r') as file:
         for line in file:
@@ -17,6 +30,15 @@ def read_file(file_path:Path) -> list:
     return [float(x) for x in l if x != ''] # convert everything to a float
 
 def read_file_separated(file_path:Path) -> list[list[float]]:
+    """
+    Written by Grady King
+
+    Read in a file, where each line is read in as space-separated floating point numbers
+
+    Lines are in their own list, and a list of these lists are returned
+
+    Empty lines are not added to the list of lists
+    """
     l = list()
     with open(file_path, 'r') as file:
         for line in file:
@@ -67,13 +89,20 @@ def read_hmm_test(file_path:Path) -> tuple[HMM, list[list]]:
     return (hmm, test_parameters)
 
 def get_test_cases(test_name):
-    # function written by ChatGPT
+    '''
+    function written by ChatGPT
+
+    Takes in a test name (a function to be tested) and 
+    finds all of the files in the input folder
+    '''
     input_path = TESTS_BASE_PATH / test_name / "input"
     return range(len(list(input_path.glob("input_*.txt"))))
 
 # parametrization written by ChatGPT (nothing else though)
 @pytest.mark.parametrize("i", get_test_cases("compute_likelihood_given_state_sequence"))
 def test_compute_likelihood_given_state_sequence(i):
+    # written by Grady King (apart from parametrize)
+
     # read in the inputs and the truth value
     test_path = TESTS_BASE_PATH / "compute_likelihood_given_state_sequence"
     hmm, params = read_hmm_test(test_path / "input" / f"input_{i}.txt")
@@ -88,6 +117,8 @@ def test_compute_likelihood_given_state_sequence(i):
 
 @pytest.mark.parametrize("i", get_test_cases("likelihood"))
 def test_likelihood(i):
+    # written by Grady King (apart from parametrize)
+    
     # read in the inputs and the truth value
     test_path = TESTS_BASE_PATH / "likelihood"
     hmm, params = read_hmm_test(test_path / "input" / f"input_{i}.txt")
@@ -103,16 +134,3 @@ def test_likelihood(i):
 
     # check the computed values and actual values are close to equal
     assert output == pytest.approx(truth, rel=1e-6)
-
-# @pytest.mark.parametrize("i", get_test_cases("naive_likelihood"))
-# def test_naive_likelihood(i):
-#     test_path = Path("tests/naive_likelihood")
-#     inputs = read_file_separated(test_path / "input" / f"input_{i}.txt")
-#     truth = read_file(test_path / "output" / f"output_{i}.txt")
-
-#     first = OrderedPair(inputs[0], inputs[1])
-#     second = OrderedPair(inputs[2], inputs[3])
-#     raw_out = first + second
-#     output = [raw_out.x, raw_out.y]
-
-#     assert output == pytest.approx(truth, rel=1e-2)
