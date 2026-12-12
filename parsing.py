@@ -87,7 +87,6 @@ def initialize_GFF3(filename_GFF3: str, filename_FASTA: str, cell_wall_genes: di
                         current_gene.end = int(fields[4])
                         current_gene.strand = (fields[6] == '+')
                         current_gene.sequence = get_sequences(gene_id, genome_seqs)[0]
-        
     return genome          
 
 # parse attributes of line
@@ -102,8 +101,3 @@ def parse_attributes(attributes: str) -> dict:
 
 if __name__ == "__main__":
     genome = initialize_GFF3("achillea_ptarmica_gca982375345v1.gff3 2", [])
-    print(genome.root.node_id)
-    print(genome.nodes.keys())
-    print("Species:", genome.root.node_id)
-    print("Chromosomes:", [n for n in genome.nodes if len(n) < 10])
-    print("Gene count:", len([n for n in genome.nodes if len(n) > 10]))
