@@ -150,3 +150,16 @@ class Analysis(Node):
     def add_genome(self, child: Genome, time: float) -> None:
         self.children.append(child)
         self.run_time[child.species] = time
+        
+class SyntenyBlock:
+    """
+    Divyata Bhatt
+    Synteny block tells us which chromosomes of Arapidopsis genome and input genome the block is on, the start and end indices of the block, and a list of gene pairs in the block. 
+    """
+    arth_chrom: Chromosome
+    gene_chrom: Chromosome
+    arth_start: int
+    arth_end: int
+    gene_start: int
+    gene_end: int
+    pairs: list = field(default_factory=list)  # list of (arth_gene, gene_gene)
