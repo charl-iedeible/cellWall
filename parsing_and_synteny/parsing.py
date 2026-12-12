@@ -7,6 +7,11 @@ import re
 arth_genes = load_arth_genes("arth_genes_of_interest.fa")
 
 def load_gene_seqs(fasta_path: str) -> dict:
+    """
+    Claude prompted by Divyata
+    Read a fasta file and return a dictionary that maps each gene id to
+    the record of its longest transcript.
+    """
     best = {}
     for rec in SeqIO.parse(fasta_path, "fasta"):
         m = re.search(r"gene:(\S+)", rec.description)
@@ -17,6 +22,11 @@ def load_gene_seqs(fasta_path: str) -> dict:
 
 # define genome from GFF3
 def initialize_GFF3(filename_GFF3: str, filename_FASTA: str, cell_wall_genes: dict, tmer_bound: int, match_bound: int) -> Genome:
+    """
+    Divyata and Charlie with dubugging by Claude
+    Build a Genome from a gff3 file, keeping only genes that match an
+    arabidopsis gene by 3-mer composition.
+    """
     # turn FASTA into dictionary
 
     genome_seqs = load_gene_seqs(filename_FASTA)
@@ -103,6 +113,11 @@ def initialize_GFF3(filename_GFF3: str, filename_FASTA: str, cell_wall_genes: di
 
 # parse attributes of line
 def parse_attributes(attributes: str) -> dict:
+    """
+    Divyata and Charlie with dubugging by Claude
+    Take the attribute column of a gff3 line and return a dictionary that
+    maps each attribute name to its value.
+    """
     pairs = {}
     # split lines by semi-colon, then equal sign
     for pair in attributes.split(';'):
@@ -110,9 +125,3 @@ def parse_attributes(attributes: str) -> dict:
             key, value = pair.split('=',1)
             pairs[key] = value
     return pairs
-
-if __name__ == "__main__":
-    import pickle
-    with open("hmm_gene_dict.pkl", "rb") as f:
-        ref = pickle.load(f)
-    genome = initialize_GFF3("genes.gff3", "cdna.fa", ref, 4, 4)
