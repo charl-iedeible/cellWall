@@ -5,7 +5,7 @@ from datatypes import Genome, Chromosome, Arth_Gene
 
 def best_match(ref_dict: dict, gene_dict: dict, tmer_bound: int, match_bound: int):
     """
-    Claude
+    Claude prompted by Divyata
     Return the ID of the single closest reference gene (highest 3-mer count), or None.
     """
     match_list = []
@@ -28,7 +28,7 @@ HEADER = re.compile(r"(chr\w+):(\d+)-(\d+) (FORWARD|REVERSE)")
 
 def load_arth_genes(fasta_path: str) -> dict:
     """
-    Claude
+    Claude prompted by Divyata
     Read the TAIR FASTA headers into {gene ID: Arth_Gene}, one shared Chromosome per chr.
     """
     genome = Genome("Arabidopsis")
