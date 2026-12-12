@@ -5,8 +5,8 @@ from datatypes import Genome, Chromosome, Arth_Gene
 
 def best_match(ref_dict: dict, gene_dict: dict, tmer_bound: int, match_bound: int):
     """
-    Clause
-    eturn the ID of the single closest reference gene (highest 3-mer count), or None.
+    Claude
+    Return the ID of the single closest reference gene (highest 3-mer count), or None.
     """
     match_list = []
     for tmer in gene_dict:
