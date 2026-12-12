@@ -23,7 +23,7 @@ def load_gene_seqs(fasta_path: str) -> dict:
 # define genome from GFF3
 def initialize_GFF3(filename_GFF3: str, filename_FASTA: str, cell_wall_genes: dict, tmer_bound: int, match_bound: int) -> Genome:
     """
-    Divyata and Charlie with dubugging by Claude
+    Divyata with basic structure by Charlie and dubugging by Claude
     Build a Genome from a gff3 file, keeping only genes that match an
     arabidopsis gene by 3-mer composition.
     """
