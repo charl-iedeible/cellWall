@@ -44,3 +44,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+#see README in main folder for instructions
