@@ -3,10 +3,7 @@ from arth_matches import best_match, load_arth_genes
 from getCandidates import get_3mer_dict
 from Bio import SeqIO
 
-def get_sequences(gene_id: str, genome_seqs: dict, start: Gene.start, end: Gene.end)-> list[str]:
-    chrom_id = gene_id.split(".")[0]
-    chrom_seq = genome_seqs[chrom_id].seq
-    return [str(chrom_seq[start:end])]
+arth_genes = load_arth_genes("arth_genes_of_interest.fa")
 
 # define genome from GFF3
 def initialize_GFF3(filename_GFF3: str, filename_FASTA: str, cell_wall_genes: dict, tmer_bound: int, match_bound: int) -> Genome:
@@ -55,7 +52,7 @@ def initialize_GFF3(filename_GFF3: str, filename_FASTA: str, cell_wall_genes: di
                 if gene_id[:4] == 'gene':
                     querey_seq = genome_seqs.get(gene_id.split(':')[1])
                     if querey_seq:
-                        best = best_match(cell_wall_genes, get_3mer_dict(querey_seq), tmer_bound, match_bound)
+                        best = best_match(cell_wall_genes, get_3mer_dict(querey_seq.seq), tmer_bound, match_bound)
                         if best is not None:
                             initializing = False
                             adding = True
@@ -63,6 +60,7 @@ def initialize_GFF3(filename_GFF3: str, filename_FASTA: str, cell_wall_genes: di
                             gene_id = gene_id.split(":")[1]
                             current_gene = Gene(gene_id, current_chromo)
                             current_gene.arth_match = arth_genes.get(best)
+                            current_gene.sequence = str(querey_seq.seq)
                             genome.add_node(current_gene, current_chromo)
                         else:
                             initializing = False
@@ -88,7 +86,6 @@ def initialize_GFF3(filename_GFF3: str, filename_FASTA: str, cell_wall_genes: di
                         current_gene.start = int(fields[3])
                         current_gene.end = int(fields[4])
                         current_gene.strand = (fields[6] == '+')
-                        current_gene.sequence = get_sequences(gene_id, genome_seqs)[0]
     return genome          
 
 # parse attributes of line
