@@ -1,6 +1,11 @@
 from datatypes import Genome, Chromosome, Gene, SyntenyBlock
 
 def build_dict(database: list[Genome]) -> dict:
+    """
+    Divyata
+    Go through every gene in the genomes and return a dictionary that maps
+    each arabidopsis gene to the list of genes (with their genomes) matched to it.
+    """
     gene_dict = {}
     for genome in database:
         for gene in genome:
@@ -13,6 +18,12 @@ def build_dict(database: list[Genome]) -> dict:
     return gene_dict
 
 def match_pairs(gene_dict, input_genome: Genome) -> list[tuple]:
+    """
+    Divyata
+    Keep only the matches that belong to the input genome and return them as
+    tuples with the chromosome, start and end of the arabidopsis gene, the
+    same three things for the matched gene, and then the two gene objects.
+    """
     match_pairs = []
     for arth_gene, gene_matches in gene_dict.items():
         for input_gene, genome in gene_matches:
@@ -22,6 +33,11 @@ def match_pairs(gene_dict, input_genome: Genome) -> list[tuple]:
     return match_pairs
 
 def chromosome_pairs(match_pairs: list[tuple]) -> dict:
+    """
+    Divyata
+    Group the matches by which arabidopsis chromosome and which input
+    chromosome they are on, and return a dictionary of those matches.
+    """
     chrom_pairs = {}
     for match in match_pairs:
         chrom_pair = (match[0],match[3])
@@ -32,6 +48,12 @@ def chromosome_pairs(match_pairs: list[tuple]) -> dict:
     return chrom_pairs
 
 def find_blocks(chrom_pairs: dict, gap_threshold: int, min_gene_threshold: int) -> list[SyntenyBlock]:
+    """
+    Divyata with debugging by Claude
+    For each chromosome pair, sort the matches by arabidopsis position and
+    add neighboring genes to the blocks while the gap between genes stays within the
+    threshold on both genomes, then return the blocks that are long enough.
+    """
     blocks = []
     for (arth_chrom,input_chrom), matches in chrom_pairs.items():
         sorted_matches = sorted(matches, key=lambda match: match[1])
@@ -54,6 +76,11 @@ def find_blocks(chrom_pairs: dict, gap_threshold: int, min_gene_threshold: int) 
     return blocks
 
 def create_block(arth_chrom, input_chrom, matches) -> SyntenyBlock:
+    """
+    Divyata with debugging by Claude
+    Turn one block of matches into a synteny block that records the
+    start and end on of the block on both chromosomes and the list of matched gene pairs.
+    """
     arth_start = min(m[1] for m in matches)
     arth_end = max(m[2] for m in matches)
     input_start = min(m[4] for m in matches)
@@ -63,6 +90,11 @@ def create_block(arth_chrom, input_chrom, matches) -> SyntenyBlock:
     return synteny_block
 
 def find_synteny(database: list[Genome], input_genome: Genome, gap_threshold: int, min_gene_threshold: int) -> list[SyntenyBlock]:
+    """
+    Divyata
+    Find the synteny blocks between arabidopsis and the input genome by
+    running the functions above and returning the blocks that are found.
+    """
     gene_dict = build_dict(database)
     matches = match_pairs(gene_dict, input_genome)
     pairs = chromosome_pairs(matches)
