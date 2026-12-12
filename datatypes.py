@@ -117,19 +117,19 @@ class Gene(Node):
         chromosome: Node,
         start: int,
         end: int,
-        strand: str,
+        strand: bool,
         biotype: str | None = None,
         name: str | None = None,
-        arth_match: Arth_Gene | None = None
+        arth_match: Arth_Gene | None = arth_match
     ):
         super().__init__(
             node_id=gene_id,
             parent=chromosome
         )
 
-        self.start = start
-        self.end = end
-        self.strand = strand
+        self.start = 0
+        self.end = 0
+        self.strand = bool | None = None
 
         self.biotype = biotype
         self.name = name
