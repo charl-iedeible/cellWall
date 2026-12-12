@@ -1,5 +1,6 @@
 from datatypes import Node, Genome, Chromosome, Gene
-from functions import is_interest
+from arth_matches import best_match, load_arth_genes
+from getCandidates import get_3mer_dict
 from Bio import SeqIO
 
 def get_sequences(gene_id: str, genome_seqs: dict, start: Gene.start, end: Gene.end)-> list[str]:
@@ -54,13 +55,14 @@ def initialize_GFF3(filename_GFF3: str, filename_FASTA: str, cell_wall_genes: di
                 if gene_id[:4] == 'gene':
                     querey_seq = genome_seqs.get(gene_id.split(':')[1])
                     if querey_seq:
-                        if is_interest(querey_seq, cell_wall_genes, tmer_bound, match_bound):
-                        # check if gene is a cell wall gene, skip rest
+                        best = best_match(cell_wall_genes, get_3mer_dict(querey_seq), tmer_bound, match_bound)
+                        if best is not None:
                             initializing = False
                             adding = True
                             # initialize gene object and append to chromosome object
                             gene_id = gene_id.split(":")[1]
                             current_gene = Gene(gene_id, current_chromo)
+                            current_gene.arth_match = arth_genes.get(best)
                             genome.add_node(current_gene, current_chromo)
                         else:
                             initializing = False
