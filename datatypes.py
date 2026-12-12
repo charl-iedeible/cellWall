@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field
 
 
-@dataclass
+@dataclass(eq=False)
 class Node:
     """
     Divyata Bhatt & Charlie Deible, debugged with ChatGPT
@@ -93,6 +93,17 @@ class Chromosome(Node):
 
         self.length = length
 
+class Arth_Gene(Node):
+    """
+    Divyata Bhatt
+    Gene from Arabidopsis genome that matches with a gene in an input genome.
+    """
+    def __init__(self, arth_gene_id: str, gene: Node):
+        super().__init__(node_id=arth_gene_id, parent=gene)
+        self.start: int = 0
+        self.end: int = 0
+        self.strand: bool | None = None
+        self.sequence: str | None = None
 
 class Gene(Node):
     """
@@ -130,14 +141,6 @@ class Gene(Node):
     def length(self) -> int:
         """GFF3 coordinates are 1-based and inclusive."""
         return self.end - self.start + 1
-
-class Arth_Gene(Node):
-    def __init__(self, arth_gene_id: str, gene: Node):
-        super().__init__(node_id=arth_gene_id, parent=gene)
-        self.start: int = 0
-        self.end: int = 0
-        self.strand: bool | None = None
-        self.sequence: str | None = None
         
 class Analysis(Node):
     """
