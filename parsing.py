@@ -19,7 +19,7 @@ def load_gene_seqs(fasta_path: str) -> dict:
 def initialize_GFF3(filename_GFF3: str, filename_FASTA: str, cell_wall_genes: dict, tmer_bound: int, match_bound: int) -> Genome:
     # turn FASTA into dictionary
 
-    genome_seqs = SeqIO.to_dict(SeqIO.parse(filename_FASTA, "fasta"))
+    genome_seqs = load_gene_seqs(filename_FASTA)
    
     # initialize a genome object to append appropriate line data to
    
