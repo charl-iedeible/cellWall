@@ -115,27 +115,27 @@ class Gene(Node):
         self,
         gene_id: str,
         chromosome: Node,
-        start: int,
-        end: int,
-        strand: bool,
+        start: int = 0,
+        end: int = 0,
+        strand: bool | None = None,
         biotype: str | None = None,
         name: str | None = None,
-        arth_match: Arth_Gene | None = arth_match
+        arth_match: Arth_Gene | None = None
     ):
         super().__init__(
             node_id=gene_id,
             parent=chromosome
         )
 
-        self.start = 0
-        self.end = 0
-        self.strand = bool | None = None
+        self.start = start
+        self.end = end
+        self.strand = strand
 
         self.biotype = biotype
         self.name = name
 
         # Arabidopsis reference gene with the closest 3-mer match.
-        self.arth_match: Arth_Gene | None = None
+        self.arth_match: Arth_Gene | None = arth_match
 
     @property
     def length(self) -> int:
