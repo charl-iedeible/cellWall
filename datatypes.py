@@ -98,8 +98,8 @@ class Arth_Gene(Node):
     Divyata Bhatt
     Gene from Arabidopsis genome that matches with a gene in an input genome.
     """
-    def __init__(self, arth_gene_id: str, gene: Node):
-        super().__init__(node_id=arth_gene_id, parent=gene)
+    def __init__(self, arth_gene_id: str, chromosome: Node):
+        super().__init__(node_id=arth_gene_id, parent=chromosome)
         self.start: int = 0
         self.end: int = 0
         self.strand: bool | None = None
