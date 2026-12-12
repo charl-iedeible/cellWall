@@ -2,8 +2,18 @@ from datatypes import Node, Genome, Chromosome, Gene
 from arth_matches import best_match, load_arth_genes
 from getCandidates import get_3mer_dict
 from Bio import SeqIO
+import re
 
 arth_genes = load_arth_genes("arth_genes_of_interest.fa")
+
+def load_gene_seqs(fasta_path: str) -> dict:
+    best = {}
+    for rec in SeqIO.parse(fasta_path, "fasta"):
+        m = re.search(r"gene:(\S+)", rec.description)
+        gene_id = re.sub(r"\.\d+$", "", m.group(1)) if m else rec.id
+        if gene_id not in best or len(rec) > len(best[gene_id]):
+            best[gene_id] = rec
+    return best
 
 # define genome from GFF3
 def initialize_GFF3(filename_GFF3: str, filename_FASTA: str, cell_wall_genes: dict, tmer_bound: int, match_bound: int) -> Genome:
@@ -102,6 +112,6 @@ if __name__ == "__main__":
     import pickle
     with open("hmm_gene_dict.pkl", "rb") as f:
         ref = pickle.load(f)
-    genome = initialize_GFF3("achillea_ptarmica_gca982375345v1.gff3 2", "cdna.fa", ref, 4, 4)
+    genome = initialize_GFF3("genes.gff3", "cdna.fa", ref, 4, 4)
     print("genes with an Arabidopsis match:", sum(1 for g in genome if g.arth_match is not None))
     print("total genes kept:", len(list(genome)))
