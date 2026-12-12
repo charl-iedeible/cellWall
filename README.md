@@ -42,7 +42,7 @@ The .hmm files in `0_cheaterhmmer/hmms` were downloaded from the PFAM [InterPro]
 
 The _Arabidopsis thaliana_ cell wall gene list was downloaded from [Supplemental Table S8](https://pmc.ncbi.nlm.nih.gov/articles/PMC10762515/#sup1).
 
-##Synteny Analysis
+## Synteny Analysis
 After using parsing.py and BLAST/BLAST-lite to get the Arabidopsis gene matches for an input genome based on the structure of classes in datatypes.py, the code in synteny.py can be run on this data to get a list of synteny blocks, which show conserved regions of genes between Arabidposis and the input genome. These results can be compared between different input species to get an idea of evolutionary relationship in comparison to Arabidopsis in terms of cell wall genes. Additional input parameters are gap threshold (how many base pairs between genes in a synteny block) and minimum gene threshold (minimum genes to make up a block), which are variable.
 
 ## Future Directions
