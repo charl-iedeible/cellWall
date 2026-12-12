@@ -113,5 +113,3 @@ if __name__ == "__main__":
     with open("hmm_gene_dict.pkl", "rb") as f:
         ref = pickle.load(f)
     genome = initialize_GFF3("genes.gff3", "cdna.fa", ref, 4, 4)
-    print("genes with an Arabidopsis match:", sum(1 for g in genome if g.arth_match is not None))
-    print("total genes kept:", len(list(genome)))
