@@ -7,7 +7,7 @@ from synteny import find_synteny
 
 def main():
     """
-    Divyata and Claude
+    Claude prompted by Divyata
     Find synteny blocks between arabidopsis and a input genome.
 
     Matches each input gene to its closest arabidopsis gene by 3-mer
