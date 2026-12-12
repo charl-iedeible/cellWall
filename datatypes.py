@@ -71,6 +71,8 @@ class Genome:
             if isinstance(node, Chromosome)
         ]
 
+    def __iter__(self):
+        return (node for node in self.nodes.values() if isinstance(node, Gene))
 
 class Chromosome(Node):
     """
@@ -107,7 +109,7 @@ class Gene(Node):
         strand: str,
         biotype: str | None = None,
         name: str | None = None,
-        arth_match: str | None = None
+        arth_match: Arth_Gene | None = None
     ):
         super().__init__(
             node_id=gene_id,
