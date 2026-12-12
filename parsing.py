@@ -69,6 +69,9 @@ def initialize_GFF3(filename_GFF3: str, filename_FASTA: str, cell_wall_genes: di
                             # initialize gene object and append to chromosome object
                             gene_id = gene_id.split(":")[1]
                             current_gene = Gene(gene_id, current_chromo)
+                            current_gene.start = int(fields[3])
+                            current_gene.end = int(fields[4])
+                            current_gene.strand = (fields[6] == '+')
                             current_gene.arth_match = arth_genes.get(best)
                             current_gene.sequence = str(querey_seq.seq)
                             genome.add_node(current_gene, current_chromo)
