@@ -345,7 +345,7 @@ class HMM:
 
         graph.subgraph(pi)
         graph.subgraph(b)
-        graph.render(directory='figure')
+        graph.render(directory='1_hidden_markov_model/figure')
 
 def main():
     """

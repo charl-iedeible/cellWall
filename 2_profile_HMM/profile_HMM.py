@@ -1075,6 +1075,7 @@ def main():
 
     # check a specific .hmm file for testing
     profile_HMM = protein_profile_HMM("../0_cheaterhmmer/hmms/PF18345.hmm.gz")
+    profile_HMM.forward_algorithm(list("YCRYCKFWLRNGCKYGDKCRFAHYCRY")) # run forward algo to define all arrows (since some only have values after a query)
     profile_HMM.visualize_profile_hmm()
 
     print(profile_HMM.forward_algorithm(list("YCRYCKFWLRNGCKYGDKCRFAHYCRY")))
